@@ -1,8 +1,12 @@
 import { useState } from 'react';
+import { toast } from 'react-toastify';
+import { useNavigate } from 'react-router-dom';
 import AuthShell from '../components/AuthShell';
 import PasswordField from '../components/PasswordField';
+import { signupUser } from '../services/auth';
 
 export default function SignupPage() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({
     firstName: '',
     lastName: '',
@@ -10,14 +14,52 @@ export default function SignupPage() {
     password: '',
     confirmPassword: '',
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function handleChange(event) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+
+    if (form.password !== form.confirmPassword) {
+      toast.error('Passwords do not match.');
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      await signupUser({
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        email: form.email.trim(),
+        password: form.password,
+      });
+
+      toast.success('Account created successfully. Please log in.');
+      setForm({
+        firstName: '',
+        lastName: '',
+        email: '',
+        password: '',
+        confirmPassword: '',
+      });
+      navigate('/login');
+    } catch (error) {
+      const errorMessage =
+        error.response?.data?.error ?? 'Unable to create account.';
+
+      if (errorMessage === 'An account with this email already exists.') {
+        toast.error('A user with this email already exists.');
+      } else {
+        toast.error(errorMessage);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -112,9 +154,10 @@ export default function SignupPage() {
 
         <button
           type="submit"
+          disabled={isSubmitting}
           className="w-full rounded-2xl bg-brand-primary px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-brand-ink"
         >
-          Sign Up
+          {isSubmitting ? 'Creating account...' : 'Sign Up'}
         </button>
       </form>
     </AuthShell>

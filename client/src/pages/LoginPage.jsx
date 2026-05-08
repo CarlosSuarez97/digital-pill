@@ -1,20 +1,48 @@
 import { useState } from 'react';
+import { toast } from 'react-toastify';
+import { useNavigate } from 'react-router-dom';
 import AuthShell from '../components/AuthShell';
 import PasswordField from '../components/PasswordField';
+import { loginUser, storeAuthSession } from '../services/auth';
 
 export default function LoginPage() {
+  const navigate = useNavigate();
   const [form, setForm] = useState({
     email: '',
     password: '',
   });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   function handleChange(event) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    setIsSubmitting(true);
+
+    try {
+      const response = await loginUser({
+        email: form.email.trim(),
+        password: form.password,
+      });
+
+      storeAuthSession(response.data.data);
+      toast.success('Login successful.');
+      navigate('/');
+    } catch (error) {
+      const errorMessage =
+        error.response?.data?.error ?? 'Unable to log in.';
+
+      if (errorMessage === 'Invalid email or password.') {
+        toast.error('The credentials entered are not valid.');
+      } else {
+        toast.error(errorMessage);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   return (
@@ -58,9 +86,10 @@ export default function LoginPage() {
 
         <button
           type="submit"
+          disabled={isSubmitting}
           className="w-full rounded-2xl bg-brand-primary px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-brand-ink"
         >
-          Log In
+          {isSubmitting ? 'Logging in...' : 'Log In'}
         </button>
       </form>
     </AuthShell>
