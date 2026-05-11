@@ -21,3 +21,22 @@ export function loginUser(payload) {
 export function storeAuthSession(session) {
   localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
 }
+
+export function getAuthSession() {
+  const session = localStorage.getItem(AUTH_STORAGE_KEY);
+
+  if (!session) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(session);
+  } catch {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    return null;
+  }
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+}

@@ -30,7 +30,7 @@ export default function LoginPage() {
 
       storeAuthSession(response.data.data);
       toast.success('Login successful.');
-      navigate('/');
+      navigate('/home');
     } catch (error) {
       const errorMessage =
         error.response?.data?.error ?? 'Unable to log in.';
