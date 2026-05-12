@@ -10,6 +10,8 @@ const menuOptions = [
   'Profile settings',
 ];
 
+const recentTreatments = [];
+
 function buildDisplayName(user) {
   if (!user) {
     return 'there';
@@ -25,6 +27,14 @@ function buildDisplayName(user) {
   }
 
   return user.user_email ?? 'there';
+}
+
+function formatStartDate(startDate) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(new Date(startDate));
 }
 
 export default function HomePage() {
@@ -116,11 +126,51 @@ export default function HomePage() {
             <h1 className="mt-4 text-3xl font-semibold text-brand-ink sm:text-4xl">
               Hello, {displayName}
             </h1>
-            <p className="mt-4 max-w-2xl text-base leading-7 text-brand-ink/75">
-              Your treatment dashboard will appear here once the next
-              functionalities are ready. For now, this page is set up as your
-              home base after logging in.
-            </p>
+            <div className="mt-8 rounded-[1.75rem] border border-brand-primary/10 bg-white/80 p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-semibold text-brand-ink sm:text-xl">
+                  Recent activity
+                </h2>
+                <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/75">
+                  Current treatments
+                </span>
+              </div>
+
+              {recentTreatments.length === 0 ? (
+                <p className="mt-6 text-base leading-7 text-brand-ink/75">
+                  No treatments have been added yet
+                </p>
+              ) : (
+                <div className="mt-6 space-y-4">
+                  {recentTreatments.map((treatment) => (
+                    <article
+                      key={treatment.id}
+                      className="rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/55 p-4"
+                    >
+                      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <p className="text-sm font-medium text-brand-ink/60">
+                            Started on {formatStartDate(treatment.startDate)}
+                          </p>
+                          <h3 className="mt-2 text-lg font-semibold text-brand-ink">
+                            {treatment.focus}
+                          </h3>
+                        </div>
+
+                        <div className="sm:max-w-xs">
+                          <p className="text-sm font-medium uppercase tracking-[0.14em] text-brand-primary/75">
+                            For today
+                          </p>
+                          <p className="mt-2 text-base text-brand-ink/80">
+                            {treatment.todayMedication}
+                          </p>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>
