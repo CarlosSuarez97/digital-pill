@@ -54,9 +54,18 @@ export default function HomePage() {
             ) : errorMessage ? (
               <p className="text-base text-red-600">{errorMessage}</p>
             ) : treatments.length === 0 ? (
-              <p className="text-xl font-semibold text-brand-ink">
-                No treatments have been added yet.
-              </p>
+              <div className="flex items-center justify-between gap-4 text-left">
+                <p className="text-xl font-semibold text-brand-ink">
+                  No treatments have been added yet.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/treatments')}
+                  className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
+                >
+                  Add +
+                </button>
+              </div>
             ) : (
               <div className="space-y-4">
                 <p className="text-xl font-semibold text-brand-ink">

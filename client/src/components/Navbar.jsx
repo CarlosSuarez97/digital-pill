@@ -14,7 +14,7 @@ const menuItems = [
   },
   {
     label: 'Treatment management',
-    path: null,
+    path: '/treatments',
   },
   {
     label: 'Profile settings',
