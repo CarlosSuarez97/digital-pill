@@ -1,0 +1,585 @@
+import { useEffect, useState } from 'react';
+import { toast } from 'react-toastify';
+import { useNavigate, useParams } from 'react-router-dom';
+import Navbar from '../components/Navbar';
+import { clearAuthSession, getAuthSession } from '../services/auth';
+import {
+  createTreatmentMedication,
+  fetchMedications,
+  fetchTreatmentMedications,
+  fetchTreatments,
+} from '../services/records';
+
+const weekDays = [
+  { key: 'sunday', label: 'S' },
+  { key: 'monday', label: 'M' },
+  { key: 'tuesday', label: 'T' },
+  { key: 'wednesday', label: 'W' },
+  { key: 'thursday', label: 'T' },
+  { key: 'friday', label: 'F' },
+  { key: 'saturday', label: 'S' },
+];
+
+const defaultScheduleForm = {
+  medicationId: '',
+  time: '',
+};
+
+function formatDateOnly(value) {
+  if (!value) {
+    return 'Not provided';
+  }
+
+  return new Date(value).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
+function normalizeTreatment(treatment) {
+  return {
+    id: treatment.treatment_id,
+    treatmentName: treatment.treatment_name ?? '',
+    treatmentDescription: treatment.treatment_description ?? '',
+    treatmentStartDate: treatment.treatment_start_date ?? '',
+    treatmentEndDate: treatment.treatment_end_date ?? '',
+    treatmentStatus: treatment.treatment_status ?? 'active',
+  };
+}
+
+function formatTimeLabel(value) {
+  if (!value) {
+    return '';
+  }
+
+  const [rawHours = '0', rawMinutes = '0'] = String(value).split(':');
+  const hours = Number(rawHours);
+  const minutes = Number(rawMinutes);
+
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function normalizeMedication(medication) {
+  return {
+    id: medication.medicine_id,
+    name: medication.medicine_name ?? '',
+    dosage: medication.medicine_dosage ?? '',
+    doctor: medication.medicine_doctor ?? '',
+    status: medication.medicine_status ?? 'active',
+  };
+}
+
+function sortEntriesByTime(entries) {
+  return [...entries].sort((first, second) => first.time.localeCompare(second.time));
+}
+
+function getTreatmentBannerClass(status) {
+  return status === 'active'
+    ? 'bg-emerald-100 text-emerald-700'
+    : 'bg-slate-200 text-slate-700';
+}
+
+function normalizeScheduleEntries(rows) {
+  return rows.reduce((collection, row) => {
+    const dayIndex = Array.isArray(row.days_of_week) ? row.days_of_week[0] : null;
+    const day = weekDays[dayIndex];
+
+    if (!day || !row.dose_time) {
+      return collection;
+    }
+
+    const nextEntry = {
+      id: row.dose_schedule_id,
+      medicationId: row.medicine_id,
+      medicationName: row.medicine_name_snapshot ?? '',
+      medicationDosage: row.dosage_snapshot ?? '',
+      time: String(row.dose_time).slice(0, 5),
+    };
+
+    return {
+      ...collection,
+      [day.key]: sortEntriesByTime([
+        ...(collection[day.key] ?? []),
+        nextEntry,
+      ]),
+    };
+  }, {});
+}
+
+export default function TreatmentInfo() {
+  const navigate = useNavigate();
+  const { treatmentId } = useParams();
+  const [treatment, setTreatment] = useState(null);
+  const [medications, setMedications] = useState([]);
+  const [scheduleEntries, setScheduleEntries] = useState({});
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
+  const [isDayModalOpen, setIsDayModalOpen] = useState(false);
+  const [selectedDayKey, setSelectedDayKey] = useState('');
+  const [medicationSearchTerm, setMedicationSearchTerm] = useState('');
+  const [scheduleForm, setScheduleForm] = useState(defaultScheduleForm);
+  const [isSavingSlot, setIsSavingSlot] = useState(false);
+  const session = getAuthSession();
+  const token = session?.token;
+
+  useEffect(() => {
+    if (!token) {
+      clearAuthSession();
+      navigate('/login', { replace: true });
+      return;
+    }
+
+    async function loadTreatment() {
+      try {
+        const [treatmentResponse, medicationResponse, scheduleResponse] =
+          await Promise.all([
+            fetchTreatments(),
+            fetchMedications(),
+            fetchTreatmentMedications(treatmentId),
+          ]);
+        const rows = Array.isArray(treatmentResponse.data?.data)
+          ? treatmentResponse.data.data
+          : [];
+        const medicationRows = Array.isArray(medicationResponse.data?.data)
+          ? medicationResponse.data.data
+          : [];
+        const scheduleRows = Array.isArray(scheduleResponse.data?.data)
+          ? scheduleResponse.data.data
+          : [];
+        const matchedTreatment = rows
+          .map(normalizeTreatment)
+          .find((item) => String(item.id) === String(treatmentId));
+
+        if (!matchedTreatment) {
+          setErrorMessage('Treatment not found.');
+          setTreatment(null);
+          return;
+        }
+
+        setTreatment(matchedTreatment);
+        setMedications(medicationRows.map(normalizeMedication));
+        setScheduleEntries(normalizeScheduleEntries(scheduleRows));
+        setErrorMessage('');
+      } catch (error) {
+        const status = error.response?.status;
+        const message =
+          error.response?.data?.error ?? 'Unable to load treatment.';
+
+        if (status === 401) {
+          clearAuthSession();
+          navigate('/login', { replace: true });
+          return;
+        }
+
+        setErrorMessage(message);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    loadTreatment();
+  }, [navigate, token, treatmentId]);
+
+  function openScheduleModal(dayKey) {
+    setSelectedDayKey(dayKey);
+    setMedicationSearchTerm('');
+    setScheduleForm(defaultScheduleForm);
+    setIsScheduleModalOpen(true);
+  }
+
+  function closeScheduleModal() {
+    setIsScheduleModalOpen(false);
+    setMedicationSearchTerm('');
+    setScheduleForm(defaultScheduleForm);
+  }
+
+  function openDayModal(dayKey) {
+    setSelectedDayKey(dayKey);
+    setIsDayModalOpen(true);
+  }
+
+  function closeDayModal() {
+    setIsDayModalOpen(false);
+    setSelectedDayKey('');
+  }
+
+  function handleOpenAddMedication() {
+    if (!selectedDayKey) {
+      return;
+    }
+
+    setIsDayModalOpen(false);
+    openScheduleModal(selectedDayKey);
+  }
+
+  function handleScheduleFormChange(event) {
+    const { name, value } = event.target;
+    setScheduleForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  }
+
+  async function handleAddScheduleEntry(event) {
+    event.preventDefault();
+    setIsSavingSlot(true);
+
+    const selectedMedication = medications.find(
+      (medication) => String(medication.id) === String(scheduleForm.medicationId),
+    );
+
+    if (!selectedDayKey || !selectedMedication || !scheduleForm.time) {
+      setIsSavingSlot(false);
+      return;
+    }
+
+    try {
+      const response = await createTreatmentMedication(treatmentId, {
+        medicineId: selectedMedication.id,
+        doseTime: scheduleForm.time,
+        dayOfWeek: weekDays.findIndex((day) => day.key === selectedDayKey),
+      });
+      const savedEntry = response.data?.data;
+
+      if (savedEntry) {
+        setScheduleEntries((current) => {
+          const dayEntries = current[selectedDayKey] ?? [];
+          const nextEntries = sortEntriesByTime([
+            ...dayEntries,
+            {
+              id: savedEntry.dose_schedule_id,
+              medicationId: savedEntry.medicine_id,
+              medicationName: savedEntry.medicine_name_snapshot ?? '',
+              medicationDosage: savedEntry.dosage_snapshot ?? '',
+              time: String(savedEntry.dose_time).slice(0, 5),
+            },
+          ]);
+
+          return {
+            ...current,
+            [selectedDayKey]: nextEntries,
+          };
+        });
+      }
+
+      toast.success('Medication added to treatment.');
+      closeScheduleModal();
+    } catch (error) {
+      const status = error.response?.status;
+      const message =
+        error.response?.data?.error ?? 'Unable to save treatment medication.';
+
+      if (status === 401) {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      toast.error(message);
+    } finally {
+      setIsSavingSlot(false);
+    }
+  }
+
+  const filteredMedications = medications.filter((medication) => {
+    const query = medicationSearchTerm.trim().toLowerCase();
+
+    if (!query) {
+      return true;
+    }
+
+    return [medication.name, medication.dosage, medication.doctor, medication.status]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(query);
+  });
+
+  const selectedDay = weekDays.find((day) => day.key === selectedDayKey);
+  const selectedDayEntries = selectedDayKey
+    ? scheduleEntries[selectedDayKey] ?? []
+    : [];
+
+  return (
+    <main className="min-h-screen bg-hero-grid px-4 py-4 sm:px-6 sm:py-6">
+      <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-5xl flex-col overflow-hidden rounded-[2rem] border border-white/70 bg-white/90 shadow-glow backdrop-blur">
+        <Navbar />
+
+        <div className="flex flex-1 px-5 py-8 sm:px-8">
+          <section className="w-full rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
+                  Treatment Info
+                </p>
+                <h1 className="mt-2 text-2xl font-semibold text-brand-ink">
+                  {isLoading
+                    ? 'Loading treatment...'
+                    : treatment?.treatmentName || 'Treatment'}
+                </h1>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-brand-ink/75">
+                  Manage the selected treatment, related medication, and its
+                  schedule from one place.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate('/treatments')}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+              >
+                Back to treatments
+              </button>
+            </div>
+
+            {isLoading ? (
+              <div className="mt-12 rounded-[1.75rem] bg-white px-5 py-6 text-center">
+                <p className="text-base text-brand-ink/75">Loading treatment...</p>
+              </div>
+            ) : errorMessage ? (
+              <div className="mt-12 rounded-[1.75rem] bg-white px-5 py-6 text-center">
+                <p className="text-base text-red-600">{errorMessage}</p>
+              </div>
+            ) : (
+              <div className="mt-8 grid gap-6">
+                <div className="grid gap-4 lg:grid-cols-2">
+                  <div className="rounded-[1.75rem] bg-white px-5 py-5">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                      Description
+                    </p>
+                    <p className="mt-3 text-sm leading-6 text-brand-ink">
+                      {treatment?.treatmentDescription || 'Not provided'}
+                    </p>
+                  </div>
+
+                  <div className="rounded-[1.75rem] bg-white px-5 py-5">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                      Timeline
+                    </p>
+                    <p className="mt-3 text-sm text-brand-ink">
+                      <span className="font-semibold">Start date:</span>{' '}
+                      {formatDateOnly(treatment?.treatmentStartDate)}
+                    </p>
+                    <p className="mt-2 text-sm text-brand-ink">
+                      <span className="font-semibold">End date:</span>{' '}
+                      {formatDateOnly(treatment?.treatmentEndDate)}
+                    </p>
+                    <div className="mt-3 flex items-center gap-3">
+                      <p className="text-sm text-brand-ink">
+                        <span className="font-semibold">Status:</span>
+                      </p>
+                      <span
+                        className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getTreatmentBannerClass(treatment?.treatmentStatus)}`}
+                      >
+                        {treatment?.treatmentStatus === 'active'
+                          ? 'Active'
+                          : 'Inactive'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-[1.75rem] bg-white px-4 py-5 sm:px-5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                        Weekly Schedule
+                      </p>
+                      <h2 className="mt-2 text-lg font-semibold text-brand-ink">
+                        Arrange medication by day and time
+                      </h2>
+                    </div>
+                    <p className="text-sm text-brand-ink/70">
+                      Select a day to review its medication list. Entries remain
+                      ordered from earliest to latest time.
+                    </p>
+                  </div>
+
+                  <div className="mt-6 overflow-x-auto">
+                    <div className="grid min-w-[56rem] grid-cols-7 gap-3">
+                      {weekDays.map((day) => (
+                        <button
+                          key={day.key}
+                          type="button"
+                          onClick={() => openDayModal(day.key)}
+                          className="flex min-h-[14rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/50 p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
+                        >
+                          <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white text-xl font-semibold uppercase tracking-[0.16em] text-brand-primary">
+                            {day.label}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      {isScheduleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end bg-brand-ink/40 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="w-full max-w-2xl rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
+                  Add Medication Slot
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+                  Choose medication and time
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeScheduleModal}
+                aria-label="Close add medication slot modal"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-primary/15 text-brand-primary transition hover:bg-brand-soft"
+              >
+                X
+              </button>
+            </div>
+
+            <form className="mt-6 grid gap-4" onSubmit={handleAddScheduleEntry}>
+              <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                Search medication
+                <input
+                  type="search"
+                  value={medicationSearchTerm}
+                  onChange={(event) => setMedicationSearchTerm(event.target.value)}
+                  placeholder="Search medication"
+                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                Choose medication
+                <select
+                  name="medicationId"
+                  value={scheduleForm.medicationId}
+                  onChange={handleScheduleFormChange}
+                  required
+                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                >
+                  <option value="">Select medication</option>
+                  {filteredMedications.map((medication) => (
+                    <option key={medication.id} value={medication.id}>
+                      {medication.name}
+                      {medication.dosage ? ` - ${medication.dosage}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {filteredMedications.length === 0 && (
+                <p className="text-sm text-brand-ink/70">
+                  No medication matches your search.
+                </p>
+              )}
+
+              <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                Time
+                <input
+                  type="time"
+                  name="time"
+                  value={scheduleForm.time}
+                  onChange={handleScheduleFormChange}
+                  required
+                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                />
+              </label>
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={closeScheduleModal}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingSlot}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
+                >
+                  {isSavingSlot ? 'Saving...' : 'Save slot'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isDayModalOpen && selectedDay && (
+        <div className="fixed inset-0 z-50 flex items-end bg-brand-ink/40 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="w-full max-w-2xl rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
+                  Day Schedule
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+                  {selectedDay.key.charAt(0).toUpperCase() + selectedDay.key.slice(1)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeDayModal}
+                aria-label="Close day schedule modal"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-primary/15 text-brand-primary transition hover:bg-brand-soft"
+              >
+                X
+              </button>
+            </div>
+
+            <div className="mt-6 grid gap-3">
+              {selectedDayEntries.length === 0 ? (
+                <div className="rounded-2xl bg-brand-soft px-4 py-5 text-center">
+                  <p className="text-sm text-brand-ink/75">
+                    No medication has been added for this day yet.
+                  </p>
+                </div>
+              ) : (
+                selectedDayEntries.map((entry) => (
+                  <article
+                    key={entry.id}
+                    className="rounded-2xl bg-brand-soft px-4 py-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-brand-ink">
+                          {entry.medicationName}
+                        </p>
+                        <p className="mt-1 text-xs text-brand-ink/70">
+                          {entry.medicationDosage || 'Dosage not provided'}
+                        </p>
+                      </div>
+                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
+                        {formatTimeLabel(entry.time)}
+                      </p>
+                    </div>
+                  </article>
+                ))
+              )}
+            </div>
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={handleOpenAddMedication}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
+              >
+                Add Medication
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

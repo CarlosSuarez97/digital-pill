@@ -550,6 +550,324 @@ app.get("/api/treatments", requireAuth, async (req, res) => {
   }
 });
 
+app.post("/api/treatments", requireAuth, async (req, res) => {
+  const {
+    treatmentName,
+    treatmentDescription,
+    treatmentStartDate,
+    treatmentEndDate,
+  } = req.body;
+
+  if (
+    !isNonEmptyString(treatmentName) ||
+    !isNonEmptyString(treatmentDescription) ||
+    !isNonEmptyString(treatmentStartDate)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment name, description, and start date are required.",
+    });
+  }
+
+  if (
+    treatmentStartDate &&
+    treatmentEndDate &&
+    new Date(treatmentEndDate) < new Date(treatmentStartDate)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment end date cannot be earlier than the start date.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        INSERT INTO treatments (
+          user_id,
+          treatment_name,
+          treatment_description,
+          treatment_start_date,
+          treatment_end_date,
+          treatment_status
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        RETURNING
+          treatment_id,
+          treatment_name,
+          treatment_description,
+          treatment_start_date,
+          treatment_end_date,
+          treatment_status,
+          organizer_layout,
+          created_at,
+          updated_at
+      `,
+      [
+        req.user.userId,
+        treatmentName.trim(),
+        treatmentDescription.trim(),
+        treatmentStartDate,
+        treatmentEndDate || null,
+        "active",
+      ]
+    );
+
+    return res.status(201).json({
+      success: true,
+      data: result.rows[0],
+    });
+  } catch (error) {
+    console.error("Create treatment error:", error);
+    return sendServerError(res, "Unable to save treatment.");
+  }
+});
+
+app.get("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
+  const treatmentId = Number(req.params.id);
+
+  if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment id is invalid.",
+    });
+  }
+
+  try {
+    const treatmentResult = await pool.query(
+      `
+        SELECT treatment_id
+        FROM treatments
+        WHERE treatment_id = $1 AND user_id = $2
+      `,
+      [treatmentId, req.user.userId]
+    );
+
+    if (treatmentResult.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "Treatment not found.",
+      });
+    }
+
+    const result = await pool.query(
+      `
+        SELECT
+          tm.treatment_medicine_id,
+          tm.treatment_id,
+          tm.medicine_id,
+          tm.medicine_name_snapshot,
+          tm.dosage_snapshot,
+          tm.doctor_snapshot,
+          tm.instructions_snapshot,
+          ds.dose_schedule_id,
+          ds.dose_time,
+          ds.dose_amount,
+          ds.dose_frequency,
+          ds.days_of_week,
+          ds.schedule_notes,
+          ds.is_active,
+          ds.created_at,
+          ds.updated_at
+        FROM treatment_medicines tm
+        LEFT JOIN dose_schedules ds
+          ON ds.treatment_medicine_id = tm.treatment_medicine_id
+        INNER JOIN treatments t
+          ON t.treatment_id = tm.treatment_id
+        WHERE tm.treatment_id = $1
+          AND t.user_id = $2
+        ORDER BY
+          COALESCE(ds.days_of_week[1], 0) ASC,
+          ds.dose_time ASC NULLS LAST,
+          tm.created_at ASC
+      `,
+      [treatmentId, req.user.userId]
+    );
+
+    return res.json({
+      success: true,
+      data: result.rows,
+    });
+  } catch (error) {
+    console.error("Get treatment medicines error:", error);
+    return sendServerError(res, "Unable to load treatment medication.");
+  }
+});
+
+app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
+  const treatmentId = Number(req.params.id);
+  const { medicineId, doseTime, dayOfWeek } = req.body;
+  const parsedMedicineId = Number(medicineId);
+  const parsedDayOfWeek = Number(dayOfWeek);
+
+  if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment id is invalid.",
+    });
+  }
+
+  if (!Number.isInteger(parsedMedicineId) || parsedMedicineId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Medication id is invalid.",
+    });
+  }
+
+  if (!isNonEmptyString(doseTime)) {
+    return res.status(400).json({
+      success: false,
+      error: "Dose time is required.",
+    });
+  }
+
+  if (
+    !Number.isInteger(parsedDayOfWeek) ||
+    parsedDayOfWeek < 0 ||
+    parsedDayOfWeek > 6
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Day of week must be a number from 0 to 6.",
+    });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const treatmentResult = await client.query(
+      `
+        SELECT treatment_id
+        FROM treatments
+        WHERE treatment_id = $1 AND user_id = $2
+      `,
+      [treatmentId, req.user.userId]
+    );
+
+    if (treatmentResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        success: false,
+        error: "Treatment not found.",
+      });
+    }
+
+    const medicineResult = await client.query(
+      `
+        SELECT
+          medicine_id,
+          medicine_name,
+          medicine_dosage,
+          medicine_doctor,
+          medicine_notes
+        FROM medicines
+        WHERE medicine_id = $1 AND user_id = $2
+      `,
+      [parsedMedicineId, req.user.userId]
+    );
+
+    if (medicineResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        success: false,
+        error: "Medication not found.",
+      });
+    }
+
+    const medicine = medicineResult.rows[0];
+
+    const treatmentMedicineResult = await client.query(
+      `
+        INSERT INTO treatment_medicines (
+          treatment_id,
+          medicine_id,
+          medicine_name_snapshot,
+          dosage_snapshot,
+          doctor_snapshot,
+          instructions_snapshot
+        )
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (treatment_id, medicine_id)
+        DO UPDATE SET
+          medicine_name_snapshot = EXCLUDED.medicine_name_snapshot,
+          dosage_snapshot = EXCLUDED.dosage_snapshot,
+          doctor_snapshot = EXCLUDED.doctor_snapshot,
+          instructions_snapshot = EXCLUDED.instructions_snapshot
+        RETURNING
+          treatment_medicine_id,
+          treatment_id,
+          medicine_id,
+          medicine_name_snapshot,
+          dosage_snapshot,
+          doctor_snapshot,
+          instructions_snapshot
+      `,
+      [
+        treatmentId,
+        parsedMedicineId,
+        medicine.medicine_name,
+        medicine.medicine_dosage,
+        medicine.medicine_doctor || null,
+        medicine.medicine_notes || null,
+      ]
+    );
+
+    const treatmentMedicine = treatmentMedicineResult.rows[0];
+
+    const scheduleResult = await client.query(
+      `
+        INSERT INTO dose_schedules (
+          treatment_medicine_id,
+          dose_time,
+          dose_amount,
+          dose_frequency,
+          days_of_week,
+          schedule_notes,
+          is_active
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING
+          dose_schedule_id,
+          dose_time,
+          dose_amount,
+          dose_frequency,
+          days_of_week,
+          schedule_notes,
+          is_active,
+          created_at,
+          updated_at
+      `,
+      [
+        treatmentMedicine.treatment_medicine_id,
+        doseTime.trim(),
+        medicine.medicine_dosage,
+        "weekly",
+        [parsedDayOfWeek],
+        null,
+        true,
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    return res.status(201).json({
+      success: true,
+      data: {
+        ...treatmentMedicine,
+        ...scheduleResult.rows[0],
+      },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Create treatment medicine error:", error);
+    return sendServerError(res, "Unable to save treatment medication.");
+  } finally {
+    client.release();
+  }
+});
+
 const isDirectRun =
   process.argv[1] &&
   fileURLToPath(import.meta.url) === process.argv[1];

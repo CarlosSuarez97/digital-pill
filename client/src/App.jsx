@@ -5,6 +5,7 @@ import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import MedicationMgt from './pages/MedicationMgt';
 import SignupPage from './pages/SignupPage';
+import TreatmentInfo from './pages/TreatmentInfo';
 import TreatmentManagement from './pages/TreatmentManagement';
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/home" element={<HomePage />} />
         <Route path="/medications" element={<MedicationMgt />} />
         <Route path="/treatments" element={<TreatmentManagement />} />
+        <Route path="/treatments/:treatmentId" element={<TreatmentInfo />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

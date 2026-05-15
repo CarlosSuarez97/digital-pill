@@ -20,6 +20,34 @@ export function fetchTreatments() {
   });
 }
 
+export function createTreatment(payload) {
+  return axios.post(`${API_BASE_URL}/api/treatments`, payload, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+  });
+}
+
+export function fetchTreatmentMedications(treatmentId) {
+  return axios.get(`${API_BASE_URL}/api/treatments/${treatmentId}/medicines`, {
+    headers: buildAuthHeaders(),
+  });
+}
+
+export function createTreatmentMedication(treatmentId, payload) {
+  return axios.post(
+    `${API_BASE_URL}/api/treatments/${treatmentId}/medicines`,
+    payload,
+    {
+      headers: {
+        'Content-Type': 'application/json',
+        ...buildAuthHeaders(),
+      },
+    },
+  );
+}
+
 export function fetchMedications() {
   return axios.get(`${API_BASE_URL}/api/medicines`, {
     headers: buildAuthHeaders(),
