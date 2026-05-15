@@ -102,6 +102,28 @@ function requireAuth(req, res, next) {
   }
 }
 
+function buildScheduledDateTimeForToday(timeValue, referenceDate = new Date()) {
+  const [rawHours = "0", rawMinutes = "0"] = String(timeValue || "00:00")
+    .split(":")
+    .map((value) => Number(value));
+
+  const scheduledDateTime = new Date(referenceDate);
+  scheduledDateTime.setHours(rawHours, rawMinutes, 0, 0);
+  return scheduledDateTime;
+}
+
+function buildStartOfToday(referenceDate = new Date()) {
+  const start = new Date(referenceDate);
+  start.setHours(0, 0, 0, 0);
+  return start;
+}
+
+function buildStartOfTomorrow(referenceDate = new Date()) {
+  const next = buildStartOfToday(referenceDate);
+  next.setDate(next.getDate() + 1);
+  return next;
+}
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -246,6 +268,286 @@ async function loginHandler(req, res) {
 app.post("/api/auth/signup", signupHandler);
 app.post("/api/auth/register", signupHandler);
 app.post("/api/auth/login", loginHandler);
+
+app.get("/api/dashboard/home", requireAuth, async (req, res) => {
+  const now = new Date();
+  const todayIndex = now.getDay();
+  const startOfToday = buildStartOfToday(now);
+  const startOfTomorrow = buildStartOfTomorrow(now);
+
+  try {
+    const [userResult, treatmentResult, scheduleResult, todayDoseResult] =
+      await Promise.all([
+        pool.query(
+          `
+            SELECT
+              user_id,
+              user_first_name,
+              user_last_name
+            FROM users
+            WHERE user_id = $1
+          `,
+          [req.user.userId]
+        ),
+        pool.query(
+          `
+            SELECT
+              treatment_id,
+              treatment_name,
+              treatment_description,
+              treatment_start_date,
+              treatment_end_date,
+              treatment_status,
+              organizer_layout,
+              created_at,
+              updated_at
+            FROM treatments
+            WHERE user_id = $1
+            ORDER BY created_at DESC
+          `,
+          [req.user.userId]
+        ),
+        pool.query(
+          `
+            SELECT
+              t.treatment_id,
+              t.treatment_name,
+              t.treatment_description,
+              t.treatment_start_date,
+              t.treatment_end_date,
+              t.treatment_status,
+              ds.dose_schedule_id,
+              ds.dose_time,
+              ds.days_of_week,
+              ds.is_active,
+              tm.medicine_id,
+              tm.medicine_name_snapshot,
+              tm.dosage_snapshot
+            FROM treatments t
+            LEFT JOIN treatment_medicines tm
+              ON tm.treatment_id = t.treatment_id
+            LEFT JOIN dose_schedules ds
+              ON ds.treatment_medicine_id = tm.treatment_medicine_id
+              AND ds.is_active = TRUE
+            WHERE t.user_id = $1
+              AND t.treatment_status = 'active'
+            ORDER BY
+              t.created_at DESC,
+              COALESCE(ds.days_of_week[1], 0) ASC,
+              ds.dose_time ASC NULLS LAST
+          `,
+          [req.user.userId]
+        ),
+        pool.query(
+          `
+            SELECT
+              t.treatment_id,
+              t.treatment_name,
+              ds.dose_schedule_id,
+              ds.dose_time,
+              ds.days_of_week,
+              tm.medicine_id,
+              tm.medicine_name_snapshot,
+              tm.dosage_snapshot,
+              dl.dose_log_id,
+              dl.scheduled_datetime,
+              dl.taken_datetime,
+              dl.dose_status
+            FROM treatments t
+            JOIN treatment_medicines tm
+              ON tm.treatment_id = t.treatment_id
+            JOIN dose_schedules ds
+              ON ds.treatment_medicine_id = tm.treatment_medicine_id
+            LEFT JOIN dose_logs dl
+              ON dl.dose_schedule_id = ds.dose_schedule_id
+              AND dl.scheduled_datetime >= $2
+              AND dl.scheduled_datetime < $3
+            WHERE t.user_id = $1
+              AND t.treatment_status = 'active'
+              AND ds.is_active = TRUE
+              AND ds.days_of_week IS NOT NULL
+              AND $4 = ANY(ds.days_of_week)
+            ORDER BY ds.dose_time ASC
+          `,
+          [req.user.userId, startOfToday, startOfTomorrow, todayIndex]
+        ),
+      ]);
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    const user = userResult.rows[0];
+    const treatments = treatmentResult.rows;
+    const treatmentCounts = treatments.reduce(
+      (counts, treatment) => {
+        if (treatment.treatment_status === "active") {
+          counts.active += 1;
+        } else {
+          counts.inactive += 1;
+        }
+
+        return counts;
+      },
+      { active: 0, inactive: 0 }
+    );
+
+    const todayDoses = todayDoseResult.rows.map((dose) => ({
+      ...dose,
+      scheduled_datetime:
+        dose.scheduled_datetime ??
+        buildScheduledDateTimeForToday(dose.dose_time, now).toISOString(),
+    }));
+
+    return res.json({
+      success: true,
+      data: {
+        user: {
+          firstName: user.user_first_name,
+          lastName: user.user_last_name,
+          fullName: `${user.user_first_name} ${user.user_last_name}`.trim(),
+        },
+        treatmentCounts,
+        activeTreatments: treatments.filter(
+          (treatment) => treatment.treatment_status === "active"
+        ),
+        activeTreatmentSchedules: scheduleResult.rows,
+        todayDoses,
+      },
+    });
+  } catch (error) {
+    console.error("Get home dashboard error:", error);
+    return sendServerError(res, "Unable to load home dashboard.");
+  }
+});
+
+app.patch("/api/dashboard/doses/:id", requireAuth, async (req, res) => {
+  const doseScheduleId = Number(req.params.id);
+  const { isTaken } = req.body;
+
+  if (!Number.isInteger(doseScheduleId) || doseScheduleId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Dose schedule id is invalid.",
+    });
+  }
+
+  if (typeof isTaken !== "boolean") {
+    return res.status(400).json({
+      success: false,
+      error: "Dose taken state must be provided.",
+    });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const scheduleResult = await client.query(
+      `
+        SELECT
+          t.treatment_id,
+          t.treatment_name,
+          ds.dose_schedule_id,
+          ds.dose_time,
+          tm.medicine_id,
+          tm.medicine_name_snapshot,
+          tm.dosage_snapshot
+        FROM dose_schedules ds
+        JOIN treatment_medicines tm
+          ON tm.treatment_medicine_id = ds.treatment_medicine_id
+        JOIN treatments t
+          ON t.treatment_id = tm.treatment_id
+        WHERE ds.dose_schedule_id = $1
+          AND t.user_id = $2
+      `,
+      [doseScheduleId, req.user.userId]
+    );
+
+    if (scheduleResult.rowCount === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        success: false,
+        error: "Dose schedule not found.",
+      });
+    }
+
+    const schedule = scheduleResult.rows[0];
+    const now = new Date();
+    const scheduledDateTime = buildScheduledDateTimeForToday(
+      schedule.dose_time,
+      now
+    );
+
+    if (isTaken) {
+      const doseStatus = now > scheduledDateTime ? "late" : "taken";
+
+      const result = await client.query(
+        `
+          INSERT INTO dose_logs (
+            dose_schedule_id,
+            scheduled_datetime,
+            taken_datetime,
+            dose_status
+          )
+          VALUES ($1, $2, $3, $4)
+          ON CONFLICT (dose_schedule_id, scheduled_datetime)
+          DO UPDATE SET
+            taken_datetime = EXCLUDED.taken_datetime,
+            dose_status = EXCLUDED.dose_status
+          RETURNING
+            dose_log_id,
+            scheduled_datetime,
+            taken_datetime,
+            dose_status
+        `,
+        [doseScheduleId, scheduledDateTime, now, doseStatus]
+      );
+
+      await client.query("COMMIT");
+
+      return res.json({
+        success: true,
+        data: {
+          ...schedule,
+          ...result.rows[0],
+        },
+      });
+    }
+
+    await client.query(
+      `
+        DELETE FROM dose_logs
+        WHERE dose_schedule_id = $1
+          AND scheduled_datetime = $2
+      `,
+      [doseScheduleId, scheduledDateTime]
+    );
+
+    await client.query("COMMIT");
+
+    return res.json({
+      success: true,
+      data: {
+        ...schedule,
+        dose_log_id: null,
+        scheduled_datetime: scheduledDateTime.toISOString(),
+        taken_datetime: null,
+        dose_status: "scheduled",
+      },
+    });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Update dose status error:", error);
+    return sendServerError(res, "Unable to update dose status.");
+  } finally {
+    client.release();
+  }
+});
 
 app.get("/api/medicines", requireAuth, async (req, res) => {
   try {
@@ -620,6 +922,45 @@ app.post("/api/treatments", requireAuth, async (req, res) => {
   } catch (error) {
     console.error("Create treatment error:", error);
     return sendServerError(res, "Unable to save treatment.");
+  }
+});
+
+app.delete("/api/treatments/:id", requireAuth, async (req, res) => {
+  const treatmentId = Number(req.params.id);
+
+  if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment id is invalid.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        DELETE FROM treatments
+        WHERE treatment_id = $1 AND user_id = $2
+        RETURNING treatment_id
+      `,
+      [treatmentId, req.user.userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "Treatment not found.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        treatmentId,
+      },
+    });
+  } catch (error) {
+    console.error("Delete treatment error:", error);
+    return sendServerError(res, "Unable to delete treatment.");
   }
 });
 

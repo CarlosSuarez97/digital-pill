@@ -3,7 +3,21 @@ import { toast } from 'react-toastify';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import { clearAuthSession, getAuthSession } from '../services/auth';
-import { createTreatment, fetchTreatments } from '../services/records';
+import {
+  createTreatment,
+  fetchTreatmentMedications,
+  fetchTreatments,
+} from '../services/records';
+
+const weekDays = [
+  { key: 'sunday', label: 'S' },
+  { key: 'monday', label: 'M' },
+  { key: 'tuesday', label: 'T' },
+  { key: 'wednesday', label: 'W' },
+  { key: 'thursday', label: 'T' },
+  { key: 'friday', label: 'F' },
+  { key: 'saturday', label: 'S' },
+];
 
 const defaultForm = {
   treatmentName: '',
@@ -45,6 +59,51 @@ function getTreatmentBannerClass(status) {
     : 'bg-slate-200 text-slate-700';
 }
 
+function formatTimeLabel(value) {
+  if (!value) {
+    return '';
+  }
+
+  const [rawHours = '0', rawMinutes = '0'] = String(value).split(':');
+  const hours = Number(rawHours);
+  const minutes = Number(rawMinutes);
+
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function sortEntriesByTime(entries) {
+  return [...entries].sort((first, second) => first.time.localeCompare(second.time));
+}
+
+function normalizeScheduleEntries(rows) {
+  return rows.reduce((collection, row) => {
+    const dayIndex = Array.isArray(row.days_of_week) ? row.days_of_week[0] : null;
+    const day = weekDays[dayIndex];
+
+    if (!day || !row.dose_time) {
+      return collection;
+    }
+
+    const nextEntry = {
+      id: row.dose_schedule_id,
+      medicationName: row.medicine_name_snapshot ?? '',
+      medicationDosage: row.dosage_snapshot ?? '',
+      time: String(row.dose_time).slice(0, 5),
+    };
+
+    return {
+      ...collection,
+      [day.key]: sortEntriesByTime([
+        ...(collection[day.key] ?? []),
+        nextEntry,
+      ]),
+    };
+  }, {});
+}
+
 export default function TreatmentManagement() {
   const navigate = useNavigate();
   const [treatments, setTreatments] = useState([]);
@@ -53,7 +112,12 @@ export default function TreatmentManagement() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [isDetailsModalOpen, setIsDetailsModalOpen] = useState(false);
+  const [isDayModalOpen, setIsDayModalOpen] = useState(false);
   const [selectedTreatment, setSelectedTreatment] = useState(null);
+  const [selectedDayKey, setSelectedDayKey] = useState('');
+  const [selectedTreatmentSchedule, setSelectedTreatmentSchedule] = useState({});
+  const [isScheduleLoading, setIsScheduleLoading] = useState(false);
+  const [scheduleErrorMessage, setScheduleErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [form, setForm] = useState(defaultForm);
   const session = getAuthSession();
@@ -102,14 +166,41 @@ export default function TreatmentManagement() {
     setForm(defaultForm);
   }
 
-  function openDetailsModal(treatment) {
+  async function openDetailsModal(treatment) {
     setSelectedTreatment(treatment);
+    setSelectedTreatmentSchedule({});
+    setScheduleErrorMessage('');
+    setIsScheduleLoading(true);
     setIsDetailsModalOpen(true);
+
+    try {
+      const response = await fetchTreatmentMedications(treatment.id);
+      const rows = Array.isArray(response.data?.data) ? response.data.data : [];
+      setSelectedTreatmentSchedule(normalizeScheduleEntries(rows));
+    } catch (error) {
+      const status = error.response?.status;
+      const message =
+        error.response?.data?.error ?? 'Unable to load treatment medication.';
+
+      if (status === 401) {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      setScheduleErrorMessage(message);
+    } finally {
+      setIsScheduleLoading(false);
+    }
   }
 
   function closeDetailsModal() {
     setIsDetailsModalOpen(false);
+    setIsDayModalOpen(false);
     setSelectedTreatment(null);
+    setSelectedDayKey('');
+    setSelectedTreatmentSchedule({});
+    setScheduleErrorMessage('');
   }
 
   function openTreatmentInfo() {
@@ -177,13 +268,28 @@ export default function TreatmentManagement() {
       .includes(query);
   });
 
+  function openDayModal(dayKey) {
+    setSelectedDayKey(dayKey);
+    setIsDayModalOpen(true);
+  }
+
+  function closeDayModal() {
+    setIsDayModalOpen(false);
+    setSelectedDayKey('');
+  }
+
+  const selectedDay = weekDays.find((day) => day.key === selectedDayKey);
+  const selectedDayEntries = selectedDayKey
+    ? selectedTreatmentSchedule[selectedDayKey] ?? []
+    : [];
+
   return (
     <main className="min-h-screen bg-hero-grid px-4 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-4xl flex-col overflow-hidden rounded-[2rem] border border-white/70 bg-white/90 shadow-glow backdrop-blur">
         <Navbar />
 
-        <div className="flex flex-1 px-5 py-8 sm:px-8">
-          <section className="w-full rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
+        <div className="flex min-h-0 flex-1 px-5 py-8 sm:px-8">
+          <section className="flex min-h-0 w-full flex-col overflow-hidden rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <label className="block flex-1">
                 <span className="sr-only">Search treatments</span>
@@ -228,31 +334,33 @@ export default function TreatmentManagement() {
                 </p>
               </div>
             ) : (
-              <div className="mt-8 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                {filteredTreatments.map((treatment) => (
-                  <button
-                    key={treatment.id}
-                    type="button"
-                    onClick={() => openDetailsModal(treatment)}
-                    className="flex min-h-40 flex-col rounded-[1.75rem] border border-brand-primary/10 bg-white px-5 py-5 text-left transition hover:border-brand-primary hover:shadow-sm"
-                  >
-                    <p className="text-lg font-semibold text-brand-ink">
-                      {treatment.treatmentName}
-                    </p>
-                    <p className="mt-3 text-sm text-brand-ink/70">
-                      Start date: {formatDateOnly(treatment.treatmentStartDate)}
-                    </p>
-                    <div className="mt-auto flex justify-end pt-4">
-                      <span
-                        className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getTreatmentBannerClass(treatment.treatmentStatus)}`}
-                      >
-                        {treatment.treatmentStatus === 'active'
-                          ? 'Active'
-                          : 'Inactive'}
-                      </span>
-                    </div>
-                  </button>
-                ))}
+              <div className="mt-8 flex-1 overflow-y-auto pr-1">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {filteredTreatments.map((treatment) => (
+                    <button
+                      key={treatment.id}
+                      type="button"
+                      onClick={() => openDetailsModal(treatment)}
+                      className="flex min-h-40 flex-col rounded-[1.75rem] border border-brand-primary/10 bg-white px-5 py-5 text-left transition hover:border-brand-primary hover:shadow-sm"
+                    >
+                      <p className="text-lg font-semibold text-brand-ink">
+                        {treatment.treatmentName}
+                      </p>
+                      <p className="mt-3 text-sm text-brand-ink/70">
+                        Start date: {formatDateOnly(treatment.treatmentStartDate)}
+                      </p>
+                      <div className="mt-auto flex justify-end pt-4">
+                        <span
+                          className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getTreatmentBannerClass(treatment.treatmentStatus)}`}
+                        >
+                          {treatment.treatmentStatus === 'active'
+                            ? 'Active'
+                            : 'Inactive'}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </section>
@@ -391,14 +499,57 @@ export default function TreatmentManagement() {
                   {formatDateOnly(selectedTreatment.treatmentStartDate)}
                 </p>
               </div>
-              <div className="rounded-2xl bg-brand-soft px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
-                  End date
-                </p>
-                <p className="mt-1 text-sm text-brand-ink">
-                  {formatDateOnly(selectedTreatment.treatmentEndDate)}
+              {selectedTreatment.treatmentEndDate && (
+                <div className="rounded-2xl bg-brand-soft px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                    End date
+                  </p>
+                  <p className="mt-1 text-sm text-brand-ink">
+                    {formatDateOnly(selectedTreatment.treatmentEndDate)}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 rounded-2xl bg-brand-soft/40 px-4 py-4">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                    Weekly Schedule
+                  </p>
+                  <h2 className="mt-2 text-lg font-semibold text-brand-ink">
+                    Review medication by day
+                  </h2>
+                </div>
+                <p className="text-sm text-brand-ink/70">
+                  This summary is read only. Open the full treatment to make changes.
                 </p>
               </div>
+
+              {isScheduleLoading ? (
+                <p className="mt-4 text-sm text-brand-ink/75">
+                  Loading schedule...
+                </p>
+              ) : scheduleErrorMessage ? (
+                <p className="mt-4 text-sm text-red-600">{scheduleErrorMessage}</p>
+              ) : (
+                <div className="mt-4 overflow-x-auto">
+                  <div className="grid min-w-[42rem] grid-cols-7 gap-3">
+                    {weekDays.map((day) => (
+                      <button
+                        key={day.key}
+                        type="button"
+                        onClick={() => openDayModal(day.key)}
+                        className="flex min-h-[9rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-white p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
+                      >
+                        <div className="flex h-14 w-full items-center justify-center rounded-2xl bg-brand-soft text-lg font-semibold uppercase tracking-[0.16em] text-brand-primary">
+                          {day.label}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
@@ -409,6 +560,64 @@ export default function TreatmentManagement() {
               >
                 See Full Treatment
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isDayModalOpen && selectedDay && (
+        <div className="fixed inset-0 z-[60] flex items-end bg-brand-ink/50 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
+                  Day Schedule
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+                  {selectedDay.key.charAt(0).toUpperCase() + selectedDay.key.slice(1)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeDayModal}
+                aria-label="Close day schedule modal"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-primary/15 text-brand-primary transition hover:bg-brand-soft"
+              >
+                X
+              </button>
+            </div>
+
+            <div className="mt-6 flex-1 overflow-y-auto pr-1">
+              <div className="grid gap-3">
+                {selectedDayEntries.length === 0 ? (
+                  <div className="rounded-2xl bg-brand-soft px-4 py-5 text-center">
+                    <p className="text-sm text-brand-ink/75">
+                      No medication has been added for this day yet.
+                    </p>
+                  </div>
+                ) : (
+                  selectedDayEntries.map((entry) => (
+                    <article
+                      key={entry.id}
+                      className="rounded-2xl bg-brand-soft px-4 py-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-brand-ink">
+                            {entry.medicationName}
+                          </p>
+                          <p className="mt-1 text-xs text-brand-ink/70">
+                            {entry.medicationDosage || 'Dosage not provided'}
+                          </p>
+                        </div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
+                          {formatTimeLabel(entry.time)}
+                        </p>
+                      </div>
+                    </article>
+                  ))
+                )}
+              </div>
             </div>
           </div>
         </div>

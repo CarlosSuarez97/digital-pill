@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar';
 import { clearAuthSession, getAuthSession } from '../services/auth';
 import {
   createTreatmentMedication,
+  deleteTreatment,
   fetchMedications,
   fetchTreatmentMedications,
   fetchTreatments,
@@ -120,10 +121,12 @@ export default function TreatmentInfo() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isDayModalOpen, setIsDayModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState('');
   const [medicationSearchTerm, setMedicationSearchTerm] = useState('');
   const [scheduleForm, setScheduleForm] = useState(defaultScheduleForm);
   const [isSavingSlot, setIsSavingSlot] = useState(false);
+  const [isDeletingTreatment, setIsDeletingTreatment] = useState(false);
   const session = getAuthSession();
   const token = session?.token;
 
@@ -206,6 +209,14 @@ export default function TreatmentInfo() {
   function closeDayModal() {
     setIsDayModalOpen(false);
     setSelectedDayKey('');
+  }
+
+  function openDeleteModal() {
+    setIsDeleteModalOpen(true);
+  }
+
+  function closeDeleteModal() {
+    setIsDeleteModalOpen(false);
   }
 
   function handleOpenAddMedication() {
@@ -305,36 +316,71 @@ export default function TreatmentInfo() {
     ? scheduleEntries[selectedDayKey] ?? []
     : [];
 
+  async function handleDeleteTreatment() {
+    if (!treatment) {
+      return;
+    }
+
+    setIsDeletingTreatment(true);
+
+    try {
+      await deleteTreatment(treatment.id);
+      toast.success('Treatment deleted.');
+      navigate('/treatments', { replace: true });
+    } catch (error) {
+      const status = error.response?.status;
+      const message =
+        error.response?.data?.error ?? 'Unable to delete treatment.';
+
+      if (status === 401) {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      toast.error(message);
+    } finally {
+      setIsDeletingTreatment(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-hero-grid px-4 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-5xl flex-col overflow-hidden rounded-[2rem] border border-white/70 bg-white/90 shadow-glow backdrop-blur">
         <Navbar />
 
-        <div className="flex flex-1 px-5 py-8 sm:px-8">
-          <section className="w-full rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
+        <div className="flex min-h-0 flex-1 px-5 py-8 sm:px-8">
+          <section className="flex min-h-0 w-full flex-col overflow-hidden rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
                   Treatment Info
                 </p>
-                <h1 className="mt-2 text-2xl font-semibold text-brand-ink">
+                <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
                   {isLoading
                     ? 'Loading treatment...'
                     : treatment?.treatmentName || 'Treatment'}
-                </h1>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-brand-ink/75">
-                  Manage the selected treatment, related medication, and its
-                  schedule from one place.
-                </p>
+                </h2>
               </div>
 
-              <button
-                type="button"
-                onClick={() => navigate('/treatments')}
-                className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
-              >
-                Back to treatments
-              </button>
+              <div className="flex flex-col gap-3 sm:items-end">
+                <button
+                  type="button"
+                  onClick={() => navigate('/treatments')}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                >
+                  Back to treatments
+                </button>
+                {!isLoading && !errorMessage && treatment && (
+                  <button
+                    type="button"
+                    onClick={openDeleteModal}
+                    className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700"
+                  >
+                    Delete treatment
+                  </button>
+                )}
+              </div>
             </div>
 
             {isLoading ? (
@@ -346,9 +392,9 @@ export default function TreatmentInfo() {
                 <p className="text-base text-red-600">{errorMessage}</p>
               </div>
             ) : (
-              <div className="mt-8 grid gap-6">
-                <div className="grid gap-4 lg:grid-cols-2">
-                  <div className="rounded-[1.75rem] bg-white px-5 py-5">
+              <div className="mt-8 flex min-h-0 flex-1 flex-col gap-6 overflow-hidden">
+                <div className="grid min-h-0 shrink-0 gap-4 lg:grid-cols-2">
+                  <div className="max-h-56 overflow-y-auto rounded-[1.75rem] bg-white px-5 py-5">
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
                       Description
                     </p>
@@ -357,7 +403,7 @@ export default function TreatmentInfo() {
                     </p>
                   </div>
 
-                  <div className="rounded-[1.75rem] bg-white px-5 py-5">
+                  <div className="max-h-56 overflow-y-auto rounded-[1.75rem] bg-white px-5 py-5">
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
                       Timeline
                     </p>
@@ -384,36 +430,32 @@ export default function TreatmentInfo() {
                   </div>
                 </div>
 
-                <div className="rounded-[1.75rem] bg-white px-4 py-5 sm:px-5">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
-                        Weekly Schedule
-                      </p>
-                      <h2 className="mt-2 text-lg font-semibold text-brand-ink">
-                        Arrange medication by day and time
-                      </h2>
-                    </div>
-                    <p className="text-sm text-brand-ink/70">
-                      Select a day to review its medication list. Entries remain
-                      ordered from earliest to latest time.
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[1.75rem] bg-white px-4 py-5 sm:px-5">
+                  <div className="shrink-0">
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                      Weekly Schedule
                     </p>
+                    <h2 className="mt-2 text-lg font-semibold text-brand-ink">
+                      Review your daily medication
+                    </h2>
                   </div>
 
-                  <div className="mt-6 overflow-x-auto">
-                    <div className="grid min-w-[56rem] grid-cols-7 gap-3">
-                      {weekDays.map((day) => (
-                        <button
-                          key={day.key}
-                          type="button"
-                          onClick={() => openDayModal(day.key)}
-                          className="flex min-h-[14rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/50 p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
-                        >
-                          <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white text-xl font-semibold uppercase tracking-[0.16em] text-brand-primary">
-                            {day.label}
-                          </div>
-                        </button>
-                      ))}
+                  <div className="mt-6 min-h-0 flex-1 overflow-auto">
+                    <div className="overflow-x-auto">
+                      <div className="grid min-w-[56rem] grid-cols-7 gap-3">
+                        {weekDays.map((day) => (
+                          <button
+                            key={day.key}
+                            type="button"
+                            onClick={() => openDayModal(day.key)}
+                            className="flex min-h-[14rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/50 p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
+                          >
+                            <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white text-xl font-semibold uppercase tracking-[0.16em] text-brand-primary">
+                              {day.label}
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -517,7 +559,7 @@ export default function TreatmentInfo() {
 
       {isDayModalOpen && selectedDay && (
         <div className="fixed inset-0 z-50 flex items-end bg-brand-ink/40 px-4 py-4 sm:items-center sm:justify-center">
-          <div className="w-full max-w-2xl rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
@@ -537,35 +579,37 @@ export default function TreatmentInfo() {
               </button>
             </div>
 
-            <div className="mt-6 grid gap-3">
-              {selectedDayEntries.length === 0 ? (
-                <div className="rounded-2xl bg-brand-soft px-4 py-5 text-center">
-                  <p className="text-sm text-brand-ink/75">
-                    No medication has been added for this day yet.
-                  </p>
-                </div>
-              ) : (
-                selectedDayEntries.map((entry) => (
-                  <article
-                    key={entry.id}
-                    className="rounded-2xl bg-brand-soft px-4 py-4"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-brand-ink">
-                          {entry.medicationName}
-                        </p>
-                        <p className="mt-1 text-xs text-brand-ink/70">
-                          {entry.medicationDosage || 'Dosage not provided'}
+            <div className="mt-6 flex-1 overflow-y-auto pr-1">
+              <div className="grid gap-3">
+                {selectedDayEntries.length === 0 ? (
+                  <div className="rounded-2xl bg-brand-soft px-4 py-5 text-center">
+                    <p className="text-sm text-brand-ink/75">
+                      No medication has been added for this day yet.
+                    </p>
+                  </div>
+                ) : (
+                  selectedDayEntries.map((entry) => (
+                    <article
+                      key={entry.id}
+                      className="rounded-2xl bg-brand-soft px-4 py-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-brand-ink">
+                            {entry.medicationName}
+                          </p>
+                          <p className="mt-1 text-xs text-brand-ink/70">
+                            {entry.medicationDosage || 'Dosage not provided'}
+                          </p>
+                        </div>
+                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
+                          {formatTimeLabel(entry.time)}
                         </p>
                       </div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
-                        {formatTimeLabel(entry.time)}
-                      </p>
-                    </div>
-                  </article>
-                ))
-              )}
+                    </article>
+                  ))
+                )}
+              </div>
             </div>
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-end">
@@ -575,6 +619,41 @@ export default function TreatmentInfo() {
                 className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
               >
                 Add Medication
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isDeleteModalOpen && (
+        <div className="fixed inset-0 z-[60] flex items-end bg-brand-ink/50 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="w-full max-w-lg rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-red-600">
+              Confirm Delete
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+              Delete this treatment?
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-brand-ink/75">
+              Are you sure you want to delete this treatment? All information will
+              be lost. This action cannot be undone.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteTreatment}
+                disabled={isDeletingTreatment}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {isDeletingTreatment ? 'Deleting...' : 'Delete treatment'}
               </button>
             </div>
           </div>
