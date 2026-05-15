@@ -201,6 +201,54 @@ async function ensureMedicineIdentityConstraint() {
   }
 }
 
+async function ensureMedicinePrescriptionSchema() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      ALTER TABLE medicines
+      ADD COLUMN IF NOT EXISTS medicine_is_prescribed BOOLEAN
+    `);
+    await client.query(`
+      UPDATE medicines
+      SET medicine_is_prescribed = CASE
+        WHEN medicine_doctor IS NOT NULL AND LENGTH(TRIM(medicine_doctor)) > 0
+          THEN TRUE
+        ELSE FALSE
+      END
+      WHERE medicine_is_prescribed IS NULL
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      ALTER COLUMN medicine_is_prescribed SET DEFAULT FALSE
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      ALTER COLUMN medicine_is_prescribed SET NOT NULL
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      DROP CONSTRAINT IF EXISTS medicines_prescribed_doctor_check
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      ADD CONSTRAINT medicines_prescribed_doctor_check
+      CHECK (
+        medicine_is_prescribed = FALSE
+        OR medicine_doctor IS NOT NULL
+      )
+    `);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Medicine prescription schema sync error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -634,6 +682,7 @@ app.get("/api/medicines", requireAuth, async (req, res) => {
           medicine_id,
           medicine_name,
           medicine_dosage,
+          medicine_is_prescribed,
           medicine_doctor,
           medicine_start_date,
           medicine_end_date,
@@ -662,6 +711,7 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
   const {
     medicineName,
     medicineDosage,
+    medicineIsPrescribed,
     medicineDoctor,
     medicineStartDate,
     medicineEndDate,
@@ -674,14 +724,21 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
   if (
     !isNonEmptyString(medicineName) ||
     !isNonEmptyString(medicineDosage) ||
-    !isNonEmptyString(medicineDoctor) ||
     !isNonEmptyString(medicineStartDate) ||
-    !isNonEmptyString(medicineStatus)
+    !isNonEmptyString(medicineStatus) ||
+    typeof medicineIsPrescribed !== "boolean"
   ) {
     return res.status(400).json({
       success: false,
       error:
-        "Medication name, dosage, doctor, start date, and status are required.",
+        "Medication name, dosage, prescribed state, start date, and status are required.",
+    });
+  }
+
+  if (medicineIsPrescribed && !isNonEmptyString(medicineDoctor)) {
+    return res.status(400).json({
+      success: false,
+      error: "Doctor name is required for prescribed medication.",
     });
   }
 
@@ -728,17 +785,19 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
           user_id,
           medicine_name,
           medicine_dosage,
+          medicine_is_prescribed,
           medicine_doctor,
           medicine_start_date,
           medicine_end_date,
           medicine_notes,
           medicine_status
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING
           medicine_id,
           medicine_name,
           medicine_dosage,
+          medicine_is_prescribed,
           medicine_doctor,
           medicine_start_date,
           medicine_end_date,
@@ -751,7 +810,10 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
         req.user.userId,
         medicineName.trim(),
         medicineDosage.trim(),
-        isNonEmptyString(medicineDoctor) ? medicineDoctor.trim() : null,
+        medicineIsPrescribed,
+        medicineIsPrescribed && isNonEmptyString(medicineDoctor)
+          ? medicineDoctor.trim()
+          : null,
         medicineStartDate || null,
         medicineEndDate || null,
         isNonEmptyString(medicineNotes) ? medicineNotes.trim() : null,
@@ -764,6 +826,13 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
       data: result.rows[0],
     });
   } catch (error) {
+    if (error.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        error: "A medication with this name and dosage already exists.",
+      });
+    }
+
     console.error("Create medicine error:", error);
     return sendServerError(res, "Unable to save medication.");
   }
@@ -774,6 +843,7 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
   const {
     medicineName,
     medicineDosage,
+    medicineIsPrescribed,
     medicineDoctor,
     medicineStartDate,
     medicineEndDate,
@@ -793,14 +863,21 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
   if (
     !isNonEmptyString(medicineName) ||
     !isNonEmptyString(medicineDosage) ||
-    !isNonEmptyString(medicineDoctor) ||
     !isNonEmptyString(medicineStartDate) ||
-    !isNonEmptyString(medicineStatus)
+    !isNonEmptyString(medicineStatus) ||
+    typeof medicineIsPrescribed !== "boolean"
   ) {
     return res.status(400).json({
       success: false,
       error:
-        "Medication name, dosage, doctor, start date, and status are required when editing.",
+        "Medication name, dosage, prescribed state, start date, and status are required when editing.",
+    });
+  }
+
+  if (medicineIsPrescribed && !isNonEmptyString(medicineDoctor)) {
+    return res.status(400).json({
+      success: false,
+      error: "Doctor name is required for prescribed medication.",
     });
   }
 
@@ -848,16 +925,18 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
         SET
           medicine_name = $1,
           medicine_dosage = $2,
-          medicine_doctor = $3,
-          medicine_start_date = $4,
-          medicine_end_date = $5,
-          medicine_notes = $6,
-          medicine_status = $7
-        WHERE medicine_id = $8 AND user_id = $9
+          medicine_is_prescribed = $3,
+          medicine_doctor = $4,
+          medicine_start_date = $5,
+          medicine_end_date = $6,
+          medicine_notes = $7,
+          medicine_status = $8
+        WHERE medicine_id = $9 AND user_id = $10
         RETURNING
           medicine_id,
           medicine_name,
           medicine_dosage,
+          medicine_is_prescribed,
           medicine_doctor,
           medicine_start_date,
           medicine_end_date,
@@ -869,7 +948,10 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
       [
         medicineName.trim(),
         medicineDosage.trim(),
-        isNonEmptyString(medicineDoctor) ? medicineDoctor.trim() : null,
+        medicineIsPrescribed,
+        medicineIsPrescribed && isNonEmptyString(medicineDoctor)
+          ? medicineDoctor.trim()
+          : null,
         medicineStartDate || null,
         medicineEndDate || null,
         isNonEmptyString(medicineNotes) ? medicineNotes.trim() : null,
@@ -891,6 +973,13 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
       data: result.rows[0],
     });
   } catch (error) {
+    if (error.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        error: "A medication with this name and dosage already exists.",
+      });
+    }
+
     console.error("Update medicine error:", error);
     return sendServerError(res, "Unable to update medication.");
   }
@@ -930,6 +1019,13 @@ app.delete("/api/medicines/:id", requireAuth, async (req, res) => {
       },
     });
   } catch (error) {
+    if (error.code === "23503") {
+      return res.status(409).json({
+        success: false,
+        error: "This medication cannot be deleted because it is still tied to a treatment.",
+      });
+    }
+
     console.error("Delete medicine error:", error);
     return sendServerError(res, "Unable to delete medication.");
   }
@@ -1520,6 +1616,7 @@ if (isDirectRun) {
   ensureTreatmentStatusConstraint()
     .then(() => ensureMedicineStatusConstraint())
     .then(() => ensureMedicineIdentityConstraint())
+    .then(() => ensureMedicinePrescriptionSchema())
     .then(() => {
       app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);

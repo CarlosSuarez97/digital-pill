@@ -13,6 +13,7 @@ import {
 const defaultForm = {
   medicineName: '',
   medicineDosage: '',
+  medicineIsPrescribed: 'no',
   medicineDoctor: '',
   medicineStartDate: '',
   medicineEndDate: '',
@@ -48,6 +49,12 @@ function getMedicationBannerClass(status) {
 
 function getMedicationStatusLabel(status) {
   return status === 'active' ? 'Active' : 'Inactive';
+}
+
+function getMedicationDoctorLabel(medication) {
+  return medication?.medicine_is_prescribed
+    ? medication.medicine_doctor || 'Not provided'
+    : 'Over the counter medication';
 }
 
 export default function MedicationMgt() {
@@ -128,6 +135,11 @@ export default function MedicationMgt() {
     setForm({
       medicineName: selectedMedication.medicine_name ?? '',
       medicineDosage: selectedMedication.medicine_dosage ?? '',
+      medicineIsPrescribed:
+        (selectedMedication.medicine_is_prescribed ??
+          Boolean(selectedMedication.medicine_doctor))
+          ? 'yes'
+          : 'no',
       medicineDoctor: selectedMedication.medicine_doctor ?? '',
       medicineStartDate: formatDateInputValue(
         selectedMedication.medicine_start_date,
@@ -155,6 +167,9 @@ export default function MedicationMgt() {
     const { name, value } = event.target;
     setForm((current) => ({
       ...current,
+      ...(name === 'medicineIsPrescribed' && value === 'no'
+        ? { medicineDoctor: '' }
+        : {}),
       [name]: value,
     }));
   }
@@ -167,7 +182,9 @@ export default function MedicationMgt() {
       const payload = {
         medicineName: form.medicineName.trim(),
         medicineDosage: form.medicineDosage.trim(),
-        medicineDoctor: form.medicineDoctor.trim(),
+        medicineIsPrescribed: form.medicineIsPrescribed === 'yes',
+        medicineDoctor:
+          form.medicineIsPrescribed === 'yes' ? form.medicineDoctor.trim() : '',
         medicineStartDate: form.medicineStartDate || null,
         medicineEndDate: form.medicineEndDate || null,
         medicineNotes: form.medicineNotes.trim(),
@@ -377,18 +394,6 @@ export default function MedicationMgt() {
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-2 text-sm font-medium text-brand-ink">
-                  Doctor
-                  <input
-                    type="text"
-                    name="medicineDoctor"
-                    value={form.medicineDoctor}
-                    onChange={handleChange}
-                    required
-                    className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
-                  />
-                </label>
-
-                <label className="grid gap-2 text-sm font-medium text-brand-ink">
                   Status
                   <select
                     name="medicineStatus"
@@ -402,6 +407,46 @@ export default function MedicationMgt() {
                   </select>
                 </label>
               </div>
+
+              <fieldset className="grid gap-3 text-sm font-medium text-brand-ink">
+                <legend>Was it prescribed by someone?</legend>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-6">
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="medicineIsPrescribed"
+                      value="yes"
+                      checked={form.medicineIsPrescribed === 'yes'}
+                      onChange={handleChange}
+                    />
+                    <span>Yes</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2">
+                    <input
+                      type="radio"
+                      name="medicineIsPrescribed"
+                      value="no"
+                      checked={form.medicineIsPrescribed === 'no'}
+                      onChange={handleChange}
+                    />
+                    <span>No</span>
+                  </label>
+                </div>
+              </fieldset>
+
+              {form.medicineIsPrescribed === 'yes' && (
+                <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                  Enter Doctor&apos;s Name
+                  <input
+                    type="text"
+                    name="medicineDoctor"
+                    value={form.medicineDoctor}
+                    onChange={handleChange}
+                    required
+                    className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                  />
+                </label>
+              )}
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="grid gap-2 text-sm font-medium text-brand-ink">
@@ -497,10 +542,10 @@ export default function MedicationMgt() {
               </div>
               <div className="rounded-2xl bg-brand-soft px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
-                  Doctor
+                  Prescribed by
                 </p>
                 <p className="mt-1 text-sm text-brand-ink">
-                  {selectedMedication.medicine_doctor || 'Not provided'}
+                  {getMedicationDoctorLabel(selectedMedication)}
                 </p>
               </div>
               <div className="rounded-2xl bg-brand-soft px-4 py-3">

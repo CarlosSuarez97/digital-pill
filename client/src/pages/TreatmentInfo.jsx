@@ -280,6 +280,25 @@ export default function TreatmentInfo() {
     openScheduleModal(selectedDayKey);
   }
 
+  function handleMedicationSearchChange(event) {
+    const value = event.target.value;
+    setMedicationSearchTerm(value);
+    setScheduleForm((current) => ({
+      ...current,
+      medicationId: '',
+    }));
+  }
+
+  function handleSelectMedication(medication) {
+    setMedicationSearchTerm(
+      medication.dosage ? `${medication.name} - ${medication.dosage}` : medication.name,
+    );
+    setScheduleForm((current) => ({
+      ...current,
+      medicationId: String(medication.id),
+    }));
+  }
+
   function handleScheduleFormChange(event) {
     const { name, value } = event.target;
     setScheduleForm((current) => ({
@@ -365,7 +384,7 @@ export default function TreatmentInfo() {
     const query = medicationSearchTerm.trim().toLowerCase();
 
     if (!query) {
-      return true;
+      return false;
     }
 
     return [medication.name, medication.dosage, medication.doctor, medication.status]
@@ -374,6 +393,12 @@ export default function TreatmentInfo() {
       .toLowerCase()
       .includes(query);
   });
+
+  const selectedMedication = activeMedications.find(
+    (medication) => String(medication.id) === String(scheduleForm.medicationId),
+  );
+  const showMedicationResults =
+    medicationSearchTerm.trim() && !selectedMedication;
 
   const selectedDay = weekDays.find((day) => day.key === selectedDayKey);
   const selectedDayEntries = selectedDayKey
@@ -634,41 +659,60 @@ export default function TreatmentInfo() {
             </div>
 
             <form className="mt-6 grid gap-4" onSubmit={handleAddScheduleEntry}>
-              <label className="grid gap-2 text-sm font-medium text-brand-ink">
-                Search medication
-                <input
-                  type="search"
-                  value={medicationSearchTerm}
-                  onChange={(event) => setMedicationSearchTerm(event.target.value)}
-                  placeholder="Search medication"
-                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
-                />
-              </label>
+              <div className="grid gap-2 text-sm font-medium text-brand-ink">
+                <span>Search medication</span>
+                <div className="relative">
+                  <input
+                    type="search"
+                    value={medicationSearchTerm}
+                    onChange={handleMedicationSearchChange}
+                    placeholder="Search medication"
+                    className="min-h-12 w-full rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                  />
 
-              <label className="grid gap-2 text-sm font-medium text-brand-ink">
-                Choose medication
-                <select
-                  name="medicationId"
-                  value={scheduleForm.medicationId}
-                  onChange={handleScheduleFormChange}
-                  required
-                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
-                >
-                  <option value="">Select medication</option>
-                  {filteredMedications.map((medication) => (
-                    <option key={medication.id} value={medication.id}>
-                      {medication.name}
-                      {medication.dosage ? ` - ${medication.dosage}` : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  {showMedicationResults && (
+                    <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-10 overflow-hidden rounded-2xl border border-brand-primary/15 bg-white shadow-lg">
+                      {filteredMedications.length > 0 ? (
+                        <div className="max-h-64 overflow-y-auto p-2">
+                          {filteredMedications.map((medication) => (
+                            <button
+                              key={medication.id}
+                              type="button"
+                              onClick={() => handleSelectMedication(medication)}
+                              className="w-full rounded-xl px-3 py-3 text-left transition hover:bg-brand-soft"
+                            >
+                              <p className="text-sm font-semibold text-brand-ink">
+                                {medication.name}
+                              </p>
+                              <p className="mt-1 text-xs text-brand-ink/70">
+                                {medication.dosage || 'Dosage not provided'}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="px-4 py-3 text-sm text-brand-ink/70">
+                          No active medication matches your search.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-              {filteredMedications.length === 0 && (
-                <p className="text-sm text-brand-ink/70">
-                  No active medication matches your search.
-                </p>
-              )}
+              {selectedMedication ? (
+                <div className="rounded-2xl bg-brand-soft px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                    Selected medication
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-brand-ink">
+                    {selectedMedication.name}
+                  </p>
+                  <p className="mt-1 text-xs text-brand-ink/70">
+                    {selectedMedication.dosage || 'Dosage not provided'}
+                  </p>
+                </div>
+              ) : null}
 
               <label className="grid gap-2 text-sm font-medium text-brand-ink">
                 Time
@@ -692,8 +736,8 @@ export default function TreatmentInfo() {
                 </button>
                 <button
                   type="submit"
-                  disabled={isSavingSlot}
-                  className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
+                  disabled={isSavingSlot || !selectedMedication}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink disabled:cursor-not-allowed disabled:opacity-70"
                 >
                   {isSavingSlot ? 'Saving...' : 'Save slot'}
                 </button>

@@ -96,6 +96,7 @@ CREATE TABLE medicines (
 
     medicine_name VARCHAR(150) NOT NULL,
     medicine_dosage VARCHAR(100) NOT NULL,
+    medicine_is_prescribed BOOLEAN NOT NULL DEFAULT FALSE,
     medicine_doctor VARCHAR(150),
 
     medicine_start_date DATE,
@@ -115,6 +116,12 @@ CREATE TABLE medicines (
 
     CONSTRAINT medicines_status_check
         CHECK (medicine_status IN ('active', 'inactive')),
+
+    CONSTRAINT medicines_prescribed_doctor_check
+        CHECK (
+            medicine_is_prescribed = FALSE
+            OR medicine_doctor IS NOT NULL
+        ),
 
     CONSTRAINT medicines_date_check
         CHECK (
@@ -390,6 +397,7 @@ SELECT
     m.medicine_id,
     m.medicine_name,
     m.medicine_dosage,
+    m.medicine_is_prescribed,
     m.medicine_doctor,
     m.medicine_start_date,
     m.medicine_end_date,
