@@ -317,8 +317,7 @@ export default function HomePage() {
                       Welcome, {welcomeName}
                     </h1>
                     <p className="mt-3 text-sm leading-6 text-brand-ink/70">
-                      Keep track of today&apos;s medication and review your active
-                      treatments from one place.
+                      Let's review what awaits you today.
                     </p>
                   </section>
 
@@ -394,9 +393,6 @@ export default function HomePage() {
                     <p className="text-sm font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
                       Active Treatments
                     </p>
-                    <h2 className="mt-3 text-2xl font-semibold text-brand-ink">
-                      Treatments
-                    </h2>
                   </div>
 
                   <div className="mt-6 min-h-0 flex-1 overflow-y-auto pr-1">

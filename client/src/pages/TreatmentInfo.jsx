@@ -9,6 +9,7 @@ import {
   fetchMedications,
   fetchTreatmentMedications,
   fetchTreatments,
+  updateTreatment,
 } from '../services/records';
 
 const weekDays = [
@@ -24,6 +25,13 @@ const weekDays = [
 const defaultScheduleForm = {
   medicationId: '',
   time: '',
+};
+
+const defaultEditForm = {
+  treatmentDescription: '',
+  treatmentStartDate: '',
+  treatmentEndDate: '',
+  treatmentStatus: 'active',
 };
 
 function formatDateOnly(value) {
@@ -121,11 +129,14 @@ export default function TreatmentInfo() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false);
   const [isDayModalOpen, setIsDayModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState('');
   const [medicationSearchTerm, setMedicationSearchTerm] = useState('');
   const [scheduleForm, setScheduleForm] = useState(defaultScheduleForm);
+  const [editForm, setEditForm] = useState(defaultEditForm);
   const [isSavingSlot, setIsSavingSlot] = useState(false);
+  const [isSavingTreatment, setIsSavingTreatment] = useState(false);
   const [isDeletingTreatment, setIsDeletingTreatment] = useState(false);
   const session = getAuthSession();
   const token = session?.token;
@@ -215,6 +226,29 @@ export default function TreatmentInfo() {
     setIsDeleteModalOpen(true);
   }
 
+  function openEditModal() {
+    if (!treatment) {
+      return;
+    }
+
+    setEditForm({
+      treatmentDescription: treatment.treatmentDescription ?? '',
+      treatmentStartDate: treatment.treatmentStartDate
+        ? String(treatment.treatmentStartDate).slice(0, 10)
+        : '',
+      treatmentEndDate: treatment.treatmentEndDate
+        ? String(treatment.treatmentEndDate).slice(0, 10)
+        : '',
+      treatmentStatus: treatment.treatmentStatus ?? 'active',
+    });
+    setIsEditModalOpen(true);
+  }
+
+  function closeEditModal() {
+    setIsEditModalOpen(false);
+    setEditForm(defaultEditForm);
+  }
+
   function closeDeleteModal() {
     setIsDeleteModalOpen(false);
   }
@@ -231,6 +265,14 @@ export default function TreatmentInfo() {
   function handleScheduleFormChange(event) {
     const { name, value } = event.target;
     setScheduleForm((current) => ({
+      ...current,
+      [name]: value,
+    }));
+  }
+
+  function handleEditFormChange(event) {
+    const { name, value } = event.target;
+    setEditForm((current) => ({
       ...current,
       [name]: value,
     }));
@@ -344,6 +386,44 @@ export default function TreatmentInfo() {
     }
   }
 
+  async function handleSaveTreatment(event) {
+    event.preventDefault();
+
+    if (!treatment) {
+      return;
+    }
+
+    setIsSavingTreatment(true);
+
+    try {
+      const response = await updateTreatment(treatment.id, {
+        treatmentDescription: editForm.treatmentDescription,
+        treatmentStartDate: editForm.treatmentStartDate,
+        treatmentEndDate: editForm.treatmentEndDate || null,
+        treatmentStatus: editForm.treatmentStatus,
+      });
+      const updatedTreatment = normalizeTreatment(response.data?.data ?? {});
+
+      setTreatment(updatedTreatment);
+      toast.success('Treatment updated.');
+      closeEditModal();
+    } catch (error) {
+      const status = error.response?.status;
+      const message =
+        error.response?.data?.error ?? 'Unable to update treatment.';
+
+      if (status === 401) {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      toast.error(message);
+    } finally {
+      setIsSavingTreatment(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-hero-grid px-4 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto flex min-h-[calc(100vh-2rem)] max-w-5xl flex-col overflow-hidden rounded-[2rem] border border-white/70 bg-white/90 shadow-glow backdrop-blur">
@@ -371,6 +451,15 @@ export default function TreatmentInfo() {
                 >
                   Back to treatments
                 </button>
+                {!isLoading && !errorMessage && treatment && (
+                  <button
+                    type="button"
+                    onClick={openEditModal}
+                    className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                  >
+                    Edit treatment
+                  </button>
+                )}
                 {!isLoading && !errorMessage && treatment && (
                   <button
                     type="button"
@@ -550,6 +639,101 @@ export default function TreatmentInfo() {
                   className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
                 >
                   {isSavingSlot ? 'Saving...' : 'Save slot'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isEditModalOpen && (
+        <div className="fixed inset-0 z-[55] flex items-end bg-brand-ink/40 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="w-full max-w-2xl rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold uppercase tracking-[0.18em] text-brand-primary/75">
+                  Edit Treatment
+                </p>
+                <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+                  Update treatment information
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={closeEditModal}
+                aria-label="Close edit treatment modal"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-brand-primary/15 text-brand-primary transition hover:bg-brand-soft"
+              >
+                X
+              </button>
+            </div>
+
+            <form className="mt-6 grid gap-4" onSubmit={handleSaveTreatment}>
+              <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                Description
+                <textarea
+                  name="treatmentDescription"
+                  value={editForm.treatmentDescription}
+                  onChange={handleEditFormChange}
+                  rows={4}
+                  required
+                  className="rounded-2xl border border-brand-primary/15 px-4 py-3 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                />
+              </label>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                  Start date
+                  <input
+                    type="date"
+                    name="treatmentStartDate"
+                    value={editForm.treatmentStartDate}
+                    onChange={handleEditFormChange}
+                    required
+                    className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                  />
+                </label>
+
+                <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                  End date
+                  <input
+                    type="date"
+                    name="treatmentEndDate"
+                    value={editForm.treatmentEndDate}
+                    onChange={handleEditFormChange}
+                    className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                  />
+                </label>
+              </div>
+
+              <label className="grid gap-2 text-sm font-medium text-brand-ink">
+                Status
+                <select
+                  name="treatmentStatus"
+                  value={editForm.treatmentStatus}
+                  onChange={handleEditFormChange}
+                  required
+                  className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
+                >
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </label>
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  onClick={closeEditModal}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingTreatment}
+                  className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {isSavingTreatment ? 'Saving...' : 'Save treatment'}
                 </button>
               </div>
             </form>

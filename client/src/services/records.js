@@ -48,6 +48,15 @@ export function createTreatment(payload) {
   });
 }
 
+export function updateTreatment(treatmentId, payload) {
+  return axios.patch(`${API_BASE_URL}/api/treatments/${treatmentId}`, payload, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+  });
+}
+
 export function deleteTreatment(treatmentId) {
   return axios.delete(`${API_BASE_URL}/api/treatments/${treatmentId}`, {
     headers: buildAuthHeaders(),

@@ -166,7 +166,7 @@ CREATE TABLE treatments (
         ON DELETE CASCADE,
 
     CONSTRAINT treatments_status_check
-        CHECK (treatment_status IN ('active', 'paused', 'completed', 'archived')),
+        CHECK (treatment_status IN ('active', 'inactive')),
 
     CONSTRAINT treatments_organizer_layout_check
         CHECK (

@@ -124,6 +124,35 @@ function buildStartOfTomorrow(referenceDate = new Date()) {
   return next;
 }
 
+async function ensureTreatmentStatusConstraint() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      UPDATE treatments
+      SET treatment_status = 'inactive'
+      WHERE treatment_status IN ('paused', 'completed', 'archived')
+    `);
+    await client.query(`
+      ALTER TABLE treatments
+      DROP CONSTRAINT IF EXISTS treatments_status_check
+    `);
+    await client.query(`
+      ALTER TABLE treatments
+      ADD CONSTRAINT treatments_status_check
+      CHECK (treatment_status IN ('active', 'inactive'))
+    `);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Treatment status constraint sync error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -925,6 +954,101 @@ app.post("/api/treatments", requireAuth, async (req, res) => {
   }
 });
 
+app.patch("/api/treatments/:id", requireAuth, async (req, res) => {
+  const treatmentId = Number(req.params.id);
+  const {
+    treatmentDescription,
+    treatmentStartDate,
+    treatmentEndDate,
+    treatmentStatus,
+  } = req.body;
+
+  if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment id is invalid.",
+    });
+  }
+
+  if (
+    !isNonEmptyString(treatmentDescription) ||
+    !isNonEmptyString(treatmentStartDate)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment description and start date are required.",
+    });
+  }
+
+  if (
+    treatmentStatus !== "active" &&
+    treatmentStatus !== "inactive"
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment status must be active or inactive.",
+    });
+  }
+
+  if (
+    treatmentEndDate &&
+    new Date(treatmentEndDate) < new Date(treatmentStartDate)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "Treatment end date cannot be earlier than the start date.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        UPDATE treatments
+        SET
+          treatment_description = $1,
+          treatment_start_date = $2,
+          treatment_end_date = $3,
+          treatment_status = $4,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE treatment_id = $5 AND user_id = $6
+        RETURNING
+          treatment_id,
+          treatment_name,
+          treatment_description,
+          treatment_start_date,
+          treatment_end_date,
+          treatment_status,
+          organizer_layout,
+          created_at,
+          updated_at
+      `,
+      [
+        treatmentDescription.trim(),
+        treatmentStartDate,
+        treatmentEndDate || null,
+        treatmentStatus,
+        treatmentId,
+        req.user.userId,
+      ]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "Treatment not found.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: result.rows[0],
+    });
+  } catch (error) {
+    console.error("Update treatment error:", error);
+    return sendServerError(res, "Unable to update treatment.");
+  }
+});
+
 app.delete("/api/treatments/:id", requireAuth, async (req, res) => {
   const treatmentId = Number(req.params.id);
 
@@ -1214,9 +1338,16 @@ const isDirectRun =
   fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isDirectRun) {
-  app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-  });
+  ensureTreatmentStatusConstraint()
+    .then(() => {
+      app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+      });
+    })
+    .catch((error) => {
+      console.error("Server startup failed:", error);
+      process.exit(1);
+    });
 }
 
 export default app;
