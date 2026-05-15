@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar';
 import { clearAuthSession, getAuthSession } from '../services/auth';
 import {
   createTreatmentMedication,
+  deleteTreatmentMedicationSchedule,
   deleteTreatment,
   fetchMedications,
   fetchTreatmentMedications,
@@ -92,6 +93,10 @@ function getTreatmentBannerClass(status) {
     : 'bg-slate-200 text-slate-700';
 }
 
+function isMedicationActive(status) {
+  return status === 'active';
+}
+
 function normalizeScheduleEntries(rows) {
   return rows.reduce((collection, row) => {
     const dayIndex = Array.isArray(row.days_of_week) ? row.days_of_week[0] : null;
@@ -131,11 +136,14 @@ export default function TreatmentInfo() {
   const [isDayModalOpen, setIsDayModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isScheduleDeleteModalOpen, setIsScheduleDeleteModalOpen] = useState(false);
   const [selectedDayKey, setSelectedDayKey] = useState('');
+  const [selectedScheduleEntry, setSelectedScheduleEntry] = useState(null);
   const [medicationSearchTerm, setMedicationSearchTerm] = useState('');
   const [scheduleForm, setScheduleForm] = useState(defaultScheduleForm);
   const [editForm, setEditForm] = useState(defaultEditForm);
   const [isSavingSlot, setIsSavingSlot] = useState(false);
+  const [deletingScheduleId, setDeletingScheduleId] = useState(null);
   const [isSavingTreatment, setIsSavingTreatment] = useState(false);
   const [isDeletingTreatment, setIsDeletingTreatment] = useState(false);
   const session = getAuthSession();
@@ -220,6 +228,16 @@ export default function TreatmentInfo() {
   function closeDayModal() {
     setIsDayModalOpen(false);
     setSelectedDayKey('');
+  }
+
+  function openScheduleDeleteModal(entry) {
+    setSelectedScheduleEntry(entry);
+    setIsScheduleDeleteModalOpen(true);
+  }
+
+  function closeScheduleDeleteModal() {
+    setIsScheduleDeleteModalOpen(false);
+    setSelectedScheduleEntry(null);
   }
 
   function openDeleteModal() {
@@ -339,7 +357,11 @@ export default function TreatmentInfo() {
     }
   }
 
-  const filteredMedications = medications.filter((medication) => {
+  const activeMedications = medications.filter((medication) =>
+    isMedicationActive(medication.status),
+  );
+
+  const filteredMedications = activeMedications.filter((medication) => {
     const query = medicationSearchTerm.trim().toLowerCase();
 
     if (!query) {
@@ -383,6 +405,41 @@ export default function TreatmentInfo() {
       toast.error(message);
     } finally {
       setIsDeletingTreatment(false);
+    }
+  }
+
+  async function handleDeleteScheduleEntry() {
+    if (!selectedDayKey || !selectedScheduleEntry) {
+      return;
+    }
+
+    const scheduleId = selectedScheduleEntry.id;
+    setDeletingScheduleId(scheduleId);
+
+    try {
+      await deleteTreatmentMedicationSchedule(treatmentId, scheduleId);
+      setScheduleEntries((current) => ({
+        ...current,
+        [selectedDayKey]: (current[selectedDayKey] ?? []).filter(
+          (entry) => entry.id !== scheduleId,
+        ),
+      }));
+      toast.success('Medication removed from this day.');
+      closeScheduleDeleteModal();
+    } catch (error) {
+      const status = error.response?.status;
+      const message =
+        error.response?.data?.error ?? 'Unable to delete scheduled medication.';
+
+      if (status === 401) {
+        clearAuthSession();
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      toast.error(message);
+    } finally {
+      setDeletingScheduleId(null);
     }
   }
 
@@ -609,7 +666,7 @@ export default function TreatmentInfo() {
 
               {filteredMedications.length === 0 && (
                 <p className="text-sm text-brand-ink/70">
-                  No medication matches your search.
+                  No active medication matches your search.
                 </p>
               )}
 
@@ -786,9 +843,21 @@ export default function TreatmentInfo() {
                             {entry.medicationDosage || 'Dosage not provided'}
                           </p>
                         </div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
-                          {formatTimeLabel(entry.time)}
-                        </p>
+                        <div className="flex flex-col items-end gap-3">
+                          <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
+                            {formatTimeLabel(entry.time)}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openScheduleDeleteModal(entry)}
+                            disabled={deletingScheduleId === entry.id}
+                            className="inline-flex min-h-10 items-center justify-center rounded-2xl bg-red-600 px-4 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-70"
+                          >
+                            {deletingScheduleId === entry.id
+                              ? 'Deleting...'
+                              : 'Delete'}
+                          </button>
+                        </div>
                       </div>
                     </article>
                   ))
@@ -803,6 +872,43 @@ export default function TreatmentInfo() {
                 className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-brand-primary px-5 text-sm font-semibold text-white transition hover:bg-brand-ink"
               >
                 Add Medication
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isScheduleDeleteModalOpen && selectedScheduleEntry && (
+        <div className="fixed inset-0 z-[60] flex items-end bg-brand-ink/50 px-4 py-4 sm:items-center sm:justify-center">
+          <div className="w-full max-w-lg rounded-[2rem] bg-white p-6 shadow-2xl sm:p-8">
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-red-600">
+              Confirm Delete
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold text-brand-ink">
+              Remove this medication?
+            </h2>
+            <p className="mt-3 text-sm leading-6 text-brand-ink/75">
+              Are you sure you want to remove this medication? You'll have to add
+              it back manually.
+            </p>
+
+            <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={closeScheduleDeleteModal}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteScheduleEntry}
+                disabled={deletingScheduleId === selectedScheduleEntry.id}
+                className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-70"
+              >
+                {deletingScheduleId === selectedScheduleEntry.id
+                  ? 'Deleting...'
+                  : 'Delete'}
               </button>
             </div>
           </div>

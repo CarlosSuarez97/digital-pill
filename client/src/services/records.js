@@ -82,6 +82,15 @@ export function createTreatmentMedication(treatmentId, payload) {
   );
 }
 
+export function deleteTreatmentMedicationSchedule(treatmentId, scheduleId) {
+  return axios.delete(
+    `${API_BASE_URL}/api/treatments/${treatmentId}/medicines/schedules/${scheduleId}`,
+    {
+      headers: buildAuthHeaders(),
+    },
+  );
+}
+
 export function fetchMedications() {
   return axios.get(`${API_BASE_URL}/api/medicines`, {
     headers: buildAuthHeaders(),

@@ -153,6 +153,54 @@ async function ensureTreatmentStatusConstraint() {
   }
 }
 
+async function ensureMedicineStatusConstraint() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      UPDATE medicines
+      SET medicine_status = 'inactive'
+      WHERE medicine_status IN ('paused', 'completed', 'archived')
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      DROP CONSTRAINT IF EXISTS medicines_status_check
+    `);
+    await client.query(`
+      ALTER TABLE medicines
+      ADD CONSTRAINT medicines_status_check
+      CHECK (medicine_status IN ('active', 'inactive'))
+    `);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Medicine status constraint sync error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function ensureMedicineIdentityConstraint() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_medicines_user_name_dosage_unique
+      ON medicines(user_id, LOWER(medicine_name), LOWER(medicine_dosage))
+    `);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Medicine identity constraint sync error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 app.get("/", (req, res) => {
   res.json({
     success: true,
@@ -621,7 +669,7 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
     medicineStatus,
   } = req.body;
 
-  const allowedStatuses = ["active", "paused", "completed", "archived"];
+  const allowedStatuses = ["active", "inactive"];
 
   if (
     !isNonEmptyString(medicineName) ||
@@ -656,6 +704,24 @@ app.post("/api/medicines", requireAuth, async (req, res) => {
   }
 
   try {
+    const duplicateResult = await pool.query(
+      `
+        SELECT medicine_id
+        FROM medicines
+        WHERE user_id = $1
+          AND LOWER(medicine_name) = LOWER($2)
+          AND LOWER(medicine_dosage) = LOWER($3)
+      `,
+      [req.user.userId, medicineName.trim(), medicineDosage.trim()]
+    );
+
+    if (duplicateResult.rowCount > 0) {
+      return res.status(409).json({
+        success: false,
+        error: "A medication with this name and dosage already exists.",
+      });
+    }
+
     const result = await pool.query(
       `
         INSERT INTO medicines (
@@ -715,7 +781,7 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
     medicineStatus,
   } = req.body;
 
-  const allowedStatuses = ["active", "paused", "completed", "archived"];
+  const allowedStatuses = ["active", "inactive"];
 
   if (!Number.isInteger(medicineId) || medicineId <= 0) {
     return res.status(400).json({
@@ -757,6 +823,25 @@ app.patch("/api/medicines/:id", requireAuth, async (req, res) => {
   }
 
   try {
+    const duplicateResult = await pool.query(
+      `
+        SELECT medicine_id
+        FROM medicines
+        WHERE user_id = $1
+          AND LOWER(medicine_name) = LOWER($2)
+          AND LOWER(medicine_dosage) = LOWER($3)
+          AND medicine_id <> $4
+      `,
+      [req.user.userId, medicineName.trim(), medicineDosage.trim(), medicineId]
+    );
+
+    if (duplicateResult.rowCount > 0) {
+      return res.status(409).json({
+        success: false,
+        error: "A medication with this name and dosage already exists.",
+      });
+    }
+
     const result = await pool.query(
       `
         UPDATE medicines
@@ -1333,12 +1418,108 @@ app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
   }
 });
 
+app.delete(
+  "/api/treatments/:id/medicines/schedules/:scheduleId",
+  requireAuth,
+  async (req, res) => {
+    const treatmentId = Number(req.params.id);
+    const scheduleId = Number(req.params.scheduleId);
+
+    if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Treatment id is invalid.",
+      });
+    }
+
+    if (!Number.isInteger(scheduleId) || scheduleId <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: "Dose schedule id is invalid.",
+      });
+    }
+
+    const client = await pool.connect();
+
+    try {
+      await client.query("BEGIN");
+
+      const scheduleResult = await client.query(
+        `
+          SELECT
+            ds.dose_schedule_id,
+            ds.treatment_medicine_id
+          FROM dose_schedules ds
+          JOIN treatment_medicines tm
+            ON tm.treatment_medicine_id = ds.treatment_medicine_id
+          JOIN treatments t
+            ON t.treatment_id = tm.treatment_id
+          WHERE ds.dose_schedule_id = $1
+            AND tm.treatment_id = $2
+            AND t.user_id = $3
+        `,
+        [scheduleId, treatmentId, req.user.userId]
+      );
+
+      if (scheduleResult.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return res.status(404).json({
+          success: false,
+          error: "Scheduled medication not found.",
+        });
+      }
+
+      const { treatment_medicine_id: treatmentMedicineId } =
+        scheduleResult.rows[0];
+
+      await client.query(
+        `
+          DELETE FROM dose_schedules
+          WHERE dose_schedule_id = $1
+        `,
+        [scheduleId]
+      );
+
+      await client.query(
+        `
+          DELETE FROM treatment_medicines
+          WHERE treatment_medicine_id = $1
+            AND NOT EXISTS (
+              SELECT 1
+              FROM dose_schedules
+              WHERE treatment_medicine_id = $1
+            )
+        `,
+        [treatmentMedicineId]
+      );
+
+      await client.query("COMMIT");
+
+      return res.json({
+        success: true,
+        data: {
+          treatmentId,
+          scheduleId,
+        },
+      });
+    } catch (error) {
+      await client.query("ROLLBACK");
+      console.error("Delete treatment medication schedule error:", error);
+      return sendServerError(res, "Unable to delete scheduled medication.");
+    } finally {
+      client.release();
+    }
+  }
+);
+
 const isDirectRun =
   process.argv[1] &&
   fileURLToPath(import.meta.url) === process.argv[1];
 
 if (isDirectRun) {
   ensureTreatmentStatusConstraint()
+    .then(() => ensureMedicineStatusConstraint())
+    .then(() => ensureMedicineIdentityConstraint())
     .then(() => {
       app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);

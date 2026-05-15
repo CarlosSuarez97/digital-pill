@@ -114,7 +114,7 @@ CREATE TABLE medicines (
         ON DELETE CASCADE,
 
     CONSTRAINT medicines_status_check
-        CHECK (medicine_status IN ('active', 'paused', 'completed', 'archived')),
+        CHECK (medicine_status IN ('active', 'inactive')),
 
     CONSTRAINT medicines_date_check
         CHECK (
@@ -129,6 +129,9 @@ ON medicines(user_id);
 
 CREATE INDEX idx_medicines_status
 ON medicines(medicine_status);
+
+CREATE UNIQUE INDEX idx_medicines_user_name_dosage_unique
+ON medicines(user_id, LOWER(medicine_name), LOWER(medicine_dosage));
 
 CREATE TRIGGER trg_medicines_updated_at
 BEFORE UPDATE ON medicines

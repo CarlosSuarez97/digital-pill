@@ -40,6 +40,16 @@ function formatDateInputValue(value) {
   return String(value).slice(0, 10);
 }
 
+function getMedicationBannerClass(status) {
+  return status === 'active'
+    ? 'bg-emerald-100 text-emerald-700'
+    : 'bg-slate-200 text-slate-700';
+}
+
+function getMedicationStatusLabel(status) {
+  return status === 'active' ? 'Active' : 'Inactive';
+}
+
 export default function MedicationMgt() {
   const navigate = useNavigate();
   const [medications, setMedications] = useState([]);
@@ -303,6 +313,9 @@ export default function MedicationMgt() {
                     <p className="font-semibold text-brand-ink">
                       {medication.medicine_name}
                     </p>
+                    <p className="mt-1 text-sm text-brand-ink/70">
+                      {medication.medicine_dosage}
+                    </p>
                   </button>
                 ))}
               </div>
@@ -385,9 +398,7 @@ export default function MedicationMgt() {
                     className="min-h-12 rounded-2xl border border-brand-primary/15 px-4 text-brand-ink outline-none transition focus:border-brand-primary focus:ring-4 focus:ring-brand-primary/10"
                   >
                     <option value="active">Active</option>
-                    <option value="paused">Paused</option>
-                    <option value="completed">Completed</option>
-                    <option value="archived">Archived</option>
+                    <option value="inactive">Inactive</option>
                   </select>
                 </label>
               </div>
@@ -500,21 +511,27 @@ export default function MedicationMgt() {
                   {formatDateOnly(selectedMedication.medicine_start_date)}
                 </p>
               </div>
-              <div className="rounded-2xl bg-brand-soft px-4 py-3">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
-                  End date
-                </p>
-                <p className="mt-1 text-sm text-brand-ink">
-                  {formatDateOnly(selectedMedication.medicine_end_date)}
-                </p>
-              </div>
+              {selectedMedication.medicine_end_date && (
+                <div className="rounded-2xl bg-brand-soft px-4 py-3">
+                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                    End date
+                  </p>
+                  <p className="mt-1 text-sm text-brand-ink">
+                    {formatDateOnly(selectedMedication.medicine_end_date)}
+                  </p>
+                </div>
+              )}
               <div className="rounded-2xl bg-brand-soft px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
                   Status
                 </p>
-                <p className="mt-1 text-sm text-brand-ink">
-                  {selectedMedication.medicine_status}
-                </p>
+                <div className="mt-2">
+                  <span
+                    className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getMedicationBannerClass(selectedMedication.medicine_status)}`}
+                  >
+                    {getMedicationStatusLabel(selectedMedication.medicine_status)}
+                  </span>
+                </div>
               </div>
               <div className="rounded-2xl bg-brand-soft px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
