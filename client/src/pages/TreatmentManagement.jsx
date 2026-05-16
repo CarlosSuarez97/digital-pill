@@ -38,6 +38,10 @@ function formatDateOnly(value) {
   });
 }
 
+function getTreatmentDescriptionText(description) {
+  return description?.trim() || 'No description was provided';
+}
+
 function normalizeTreatment(treatment) {
   return {
     id: treatment.treatment_id,
@@ -282,6 +286,9 @@ export default function TreatmentManagement() {
   const selectedDayEntries = selectedDayKey
     ? selectedTreatmentSchedule[selectedDayKey] ?? []
     : [];
+  const scheduledDays = weekDays.filter(
+    (day) => (selectedTreatmentSchedule[day.key] ?? []).length > 0
+  );
 
   return (
     <main className="min-h-screen bg-hero-grid px-4 py-4 sm:px-6 sm:py-6">
@@ -290,6 +297,12 @@ export default function TreatmentManagement() {
 
         <div className="flex min-h-0 flex-1 px-5 py-8 sm:px-8">
           <section className="flex min-h-0 w-full flex-col overflow-hidden rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
+            <div className="mb-5">
+              <h1 className="text-2xl font-semibold text-brand-ink sm:text-3xl">
+                My Treatments
+              </h1>
+            </div>
+
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <label className="block flex-1">
                 <span className="sr-only">Search treatments</span>
@@ -337,19 +350,20 @@ export default function TreatmentManagement() {
               <div className="mt-8 flex-1 overflow-y-auto pr-1">
                 <div className="grid gap-4 sm:grid-cols-2">
                   {filteredTreatments.map((treatment) => (
-                    <button
+                    <article
                       key={treatment.id}
-                      type="button"
-                      onClick={() => openDetailsModal(treatment)}
                       className="flex min-h-40 flex-col rounded-[1.75rem] border border-brand-primary/10 bg-white px-5 py-5 text-left transition hover:border-brand-primary hover:shadow-sm"
                     >
                       <p className="text-lg font-semibold text-brand-ink">
                         {treatment.treatmentName}
                       </p>
+                      <p className="mt-3 text-sm text-brand-ink/75">
+                        {getTreatmentDescriptionText(treatment.treatmentDescription)}
+                      </p>
                       <p className="mt-3 text-sm text-brand-ink/70">
                         Start date: {formatDateOnly(treatment.treatmentStartDate)}
                       </p>
-                      <div className="mt-auto flex justify-end pt-4">
+                      <div className="mt-auto flex items-end justify-between gap-3 pt-4">
                         <span
                           className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${getTreatmentBannerClass(treatment.treatmentStatus)}`}
                         >
@@ -357,8 +371,15 @@ export default function TreatmentManagement() {
                             ? 'Active'
                             : 'Inactive'}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() => openDetailsModal(treatment)}
+                          className="inline-flex items-center justify-center rounded-full border border-brand-primary/15 px-3 py-2 text-xs font-semibold text-brand-primary transition hover:bg-brand-soft"
+                        >
+                          View Treatment Summary
+                        </button>
                       </div>
-                    </button>
+                    </article>
                   ))}
                 </div>
               </div>
@@ -488,7 +509,7 @@ export default function TreatmentManagement() {
                   Description
                 </p>
                 <p className="mt-1 text-sm text-brand-ink">
-                  {selectedTreatment.treatmentDescription}
+                  {getTreatmentDescriptionText(selectedTreatment.treatmentDescription)}
                 </p>
               </div>
               <div className="rounded-2xl bg-brand-soft px-4 py-3">
@@ -533,22 +554,30 @@ export default function TreatmentManagement() {
               ) : scheduleErrorMessage ? (
                 <p className="mt-4 text-sm text-red-600">{scheduleErrorMessage}</p>
               ) : (
-                <div className="mt-4 overflow-x-auto">
-                  <div className="grid min-w-[42rem] grid-cols-7 gap-3">
-                    {weekDays.map((day) => (
-                      <button
-                        key={day.key}
-                        type="button"
-                        onClick={() => openDayModal(day.key)}
-                        className="flex min-h-[9rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-white p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
-                      >
-                        <div className="flex h-14 w-full items-center justify-center rounded-2xl bg-brand-soft text-lg font-semibold uppercase tracking-[0.16em] text-brand-primary">
-                          {day.label}
-                        </div>
-                      </button>
-                    ))}
+                scheduledDays.length === 0 ? (
+                  <div className="mt-4 rounded-2xl bg-white px-4 py-5 text-center">
+                    <p className="text-sm text-brand-ink/75">
+                      No medications have been tied to this treatment yet.
+                    </p>
                   </div>
-                </div>
+                ) : (
+                  <div className="mt-4 overflow-x-auto">
+                    <div className="grid min-w-[18rem] grid-cols-3 gap-3 sm:min-w-[24rem] sm:grid-cols-4">
+                      {scheduledDays.map((day) => (
+                        <button
+                          key={day.key}
+                          type="button"
+                          onClick={() => openDayModal(day.key)}
+                          className="flex min-h-[9rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-white p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
+                        >
+                          <div className="flex h-14 w-full items-center justify-center rounded-2xl bg-brand-soft text-lg font-semibold uppercase tracking-[0.16em] text-brand-primary">
+                            {day.label}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
               )}
             </div>
 

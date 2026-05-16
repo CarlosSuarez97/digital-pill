@@ -529,24 +529,24 @@ export default function TreatmentInfo() {
                 <button
                   type="button"
                   onClick={() => navigate('/treatments')}
-                  className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                  className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft sm:w-56"
                 >
-                  Back to treatments
+                  Return to Dashboard
                 </button>
                 {!isLoading && !errorMessage && treatment && (
                   <button
                     type="button"
                     onClick={openEditModal}
-                    className="inline-flex min-h-12 items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft"
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl border border-brand-primary/15 px-5 text-sm font-semibold text-brand-primary transition hover:bg-brand-soft sm:w-56"
                   >
-                    Edit treatment
+                    Edit Treatment&apos;s Info
                   </button>
                 )}
                 {!isLoading && !errorMessage && treatment && (
                   <button
                     type="button"
                     onClick={openDeleteModal}
-                    className="inline-flex min-h-12 items-center justify-center rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700"
+                    className="inline-flex min-h-12 w-full items-center justify-center rounded-2xl bg-red-600 px-5 text-sm font-semibold text-white transition hover:bg-red-700 sm:w-56"
                   >
                     Delete treatment
                   </button>
@@ -609,23 +609,46 @@ export default function TreatmentInfo() {
                     <h2 className="mt-2 text-lg font-semibold text-brand-ink">
                       Review your daily medication
                     </h2>
+                    <p className="mt-2 text-sm text-brand-ink/70">
+                      Click on a day to build your treatment for it.
+                    </p>
+                    <div className="mt-3 flex flex-wrap gap-3 text-xs font-medium text-brand-ink/75">
+                      <div className="inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5">
+                        <span className="h-3 w-3 rounded-full bg-emerald-500" />
+                        Medication added
+                      </div>
+                      <div className="inline-flex items-center gap-2 rounded-full bg-slate-100 px-3 py-1.5">
+                        <span className="h-3 w-3 rounded-full bg-slate-400" />
+                        No medication added
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-6 min-h-0 flex-1 overflow-auto">
                     <div className="overflow-x-auto">
                       <div className="grid min-w-[56rem] grid-cols-7 gap-3">
-                        {weekDays.map((day) => (
-                          <button
-                            key={day.key}
-                            type="button"
-                            onClick={() => openDayModal(day.key)}
-                            className="flex min-h-[14rem] items-center justify-center rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/50 p-3 text-center transition hover:border-brand-primary hover:bg-brand-soft"
-                          >
-                            <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white text-xl font-semibold uppercase tracking-[0.16em] text-brand-primary">
-                              {day.label}
-                            </div>
-                          </button>
-                        ))}
+                        {weekDays.map((day) => {
+                          const hasMedication = (scheduleEntries[day.key] ?? []).length > 0;
+                          const buttonClass = hasMedication
+                            ? 'border-emerald-200 bg-emerald-50 hover:border-emerald-300 hover:bg-emerald-100'
+                            : 'border-slate-200 bg-slate-100 hover:border-slate-300 hover:bg-slate-200';
+                          const labelClass = hasMedication
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-slate-300 text-slate-700';
+
+                          return (
+                            <button
+                              key={day.key}
+                              type="button"
+                              onClick={() => openDayModal(day.key)}
+                              className={`flex min-h-[14rem] items-center justify-center rounded-[1.5rem] border p-3 text-center transition ${buttonClass}`}
+                            >
+                              <div className={`flex h-16 w-full items-center justify-center rounded-2xl text-xl font-semibold uppercase tracking-[0.16em] ${labelClass}`}>
+                                {day.label}
+                              </div>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>

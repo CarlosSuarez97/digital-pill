@@ -281,6 +281,12 @@ export default function MedicationMgt() {
 
         <div className="flex flex-1 px-5 py-8 sm:px-8">
           <div className="w-full rounded-[2rem] border border-brand-primary/10 bg-gradient-to-br from-brand-soft via-white to-brand-secondary/10 p-6 shadow-sm sm:p-8">
+            <div className="mb-5">
+              <h1 className="text-2xl font-semibold text-brand-ink sm:text-3xl">
+                My Medication
+              </h1>
+            </div>
+
             <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center">
               <label className="block flex-1">
                 <span className="sr-only">Search medication</span>

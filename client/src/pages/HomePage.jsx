@@ -399,6 +399,12 @@ export default function HomePage() {
                     {dashboard?.activeTreatments?.length ? (
                       <div className="grid gap-4">
                         {dashboard.activeTreatments.map((treatment) => {
+                          const treatmentSchedule =
+                            activeTreatmentSchedulesByTreatment.get(treatment.id) ?? {};
+                          const scheduledDays = weekDays.filter(
+                            (day) => (treatmentSchedule[day.key] ?? []).length > 0,
+                          );
+
                           return (
                             <article
                               key={treatment.id}
@@ -414,40 +420,48 @@ export default function HomePage() {
                               </div>
 
                               <div className="mt-4 rounded-2xl bg-white px-4 py-4">
-                                <div className="overflow-x-auto rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/40 px-3 py-3">
-                                  <div className="grid min-w-[56rem] grid-cols-7 gap-3">
-                                    {weekDays.map((day) => {
-                                      const isCurrentDay =
-                                        currentTime.getDay() ===
-                                        weekDays.findIndex(
-                                          (weekDay) => weekDay.key === day.key,
-                                        );
-                                      const buttonClass = isCurrentDay
-                                        ? 'border-brand-primary/30 bg-brand-primary/10 shadow-sm'
-                                        : 'border-brand-primary/10 bg-brand-soft/50 hover:border-brand-primary/30 hover:bg-brand-soft';
-                                      const labelClass = isCurrentDay
-                                        ? 'bg-brand-primary text-white'
-                                        : 'bg-white text-brand-primary';
-
-                                      return (
-                                        <button
-                                          key={`${treatment.id}-${day.key}`}
-                                          type="button"
-                                          onClick={() =>
-                                            openTreatmentDayModal(treatment, day)
-                                          }
-                                          className={`flex min-h-[10rem] items-center justify-center rounded-[1.5rem] border p-3 transition ${buttonClass}`}
-                                        >
-                                          <div
-                                            className={`flex h-16 w-full items-center justify-center rounded-2xl text-lg font-semibold uppercase tracking-[0.16em] ${labelClass}`}
-                                          >
-                                            {day.label}
-                                          </div>
-                                        </button>
-                                      );
-                                    })}
+                                {scheduledDays.length === 0 ? (
+                                  <div className="rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/40 px-4 py-5 text-center">
+                                    <p className="text-sm text-brand-ink/75">
+                                      No medications have been tied to this treatment yet.
+                                    </p>
                                   </div>
-                                </div>
+                                ) : (
+                                  <div className="overflow-x-auto rounded-[1.5rem] border border-brand-primary/10 bg-brand-soft/40 px-3 py-3">
+                                    <div className="grid min-w-[18rem] grid-cols-3 gap-3 sm:min-w-[24rem] sm:grid-cols-4">
+                                      {scheduledDays.map((day) => {
+                                        const isCurrentDay =
+                                          currentTime.getDay() ===
+                                          weekDays.findIndex(
+                                            (weekDay) => weekDay.key === day.key,
+                                          );
+                                        const buttonClass = isCurrentDay
+                                          ? 'border-brand-primary/30 bg-brand-primary/10 shadow-sm'
+                                          : 'border-brand-primary/10 bg-brand-soft/50 hover:border-brand-primary/30 hover:bg-brand-soft';
+                                        const labelClass = isCurrentDay
+                                          ? 'bg-brand-primary text-white'
+                                          : 'bg-white text-brand-primary';
+
+                                        return (
+                                          <button
+                                            key={`${treatment.id}-${day.key}`}
+                                            type="button"
+                                            onClick={() =>
+                                              openTreatmentDayModal(treatment, day)
+                                            }
+                                            className={`flex min-h-[10rem] items-center justify-center rounded-[1.5rem] border p-3 transition ${buttonClass}`}
+                                          >
+                                            <div
+                                              className={`flex h-16 w-full items-center justify-center rounded-2xl text-lg font-semibold uppercase tracking-[0.16em] ${labelClass}`}
+                                            >
+                                              {day.label}
+                                            </div>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                )}
 
                                 <div className="mt-4 flex justify-end">
                                   <button
