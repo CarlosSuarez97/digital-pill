@@ -26,6 +26,7 @@ const weekDays = [
 const defaultScheduleForm = {
   medicationId: '',
   time: '',
+  doseUnits: 1,
 };
 
 const defaultEditForm = {
@@ -111,6 +112,7 @@ function normalizeScheduleEntries(rows) {
       medicationId: row.medicine_id,
       medicationName: row.medicine_name_snapshot ?? '',
       medicationDosage: row.dosage_snapshot ?? '',
+      doseUnits: row.dose_units ?? 1,
       time: String(row.dose_time).slice(0, 5),
     };
 
@@ -296,6 +298,7 @@ export default function TreatmentInfo() {
     setScheduleForm((current) => ({
       ...current,
       medicationId: String(medication.id),
+      doseUnits: current.doseUnits || 1,
     }));
   }
 
@@ -312,6 +315,13 @@ export default function TreatmentInfo() {
     setEditForm((current) => ({
       ...current,
       [name]: value,
+    }));
+  }
+
+  function adjustDoseUnits(direction) {
+    setScheduleForm((current) => ({
+      ...current,
+      doseUnits: Math.max(1, Number(current.doseUnits || 1) + direction),
     }));
   }
 
@@ -333,6 +343,7 @@ export default function TreatmentInfo() {
         medicineId: selectedMedication.id,
         doseTime: scheduleForm.time,
         dayOfWeek: weekDays.findIndex((day) => day.key === selectedDayKey),
+        doseUnits: scheduleForm.doseUnits,
       });
       const savedEntry = response.data?.data;
 
@@ -346,6 +357,7 @@ export default function TreatmentInfo() {
               medicationId: savedEntry.medicine_id,
               medicationName: savedEntry.medicine_name_snapshot ?? '',
               medicationDosage: savedEntry.dosage_snapshot ?? '',
+              doseUnits: savedEntry.dose_units ?? 1,
               time: String(savedEntry.dose_time).slice(0, 5),
             },
           ]);
@@ -724,16 +736,46 @@ export default function TreatmentInfo() {
               </div>
 
               {selectedMedication ? (
-                <div className="rounded-2xl bg-brand-soft px-4 py-3">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
-                    Selected medication
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-brand-ink">
-                    {selectedMedication.name}
-                  </p>
-                  <p className="mt-1 text-xs text-brand-ink/70">
-                    {selectedMedication.dosage || 'Dosage not provided'}
-                  </p>
+                <div className="flex items-center justify-between gap-4 rounded-2xl bg-brand-soft px-4 py-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                      Selected medication
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-brand-ink">
+                      {selectedMedication.name}
+                    </p>
+                    <p className="mt-1 text-xs text-brand-ink/70">
+                      {selectedMedication.dosage || 'Dosage not provided'}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-primary/70">
+                      Units
+                    </p>
+                    <div className="mt-2 inline-flex items-center gap-3 rounded-full border border-brand-primary/15 bg-white px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => adjustDoseUnits(-1)}
+                        disabled={Number(scheduleForm.doseUnits) <= 1}
+                        aria-label="Decrease units"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-2xl font-semibold leading-none text-brand-primary transition hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        -
+                      </button>
+                      <span className="min-w-8 text-center text-base font-semibold text-brand-ink">
+                        {scheduleForm.doseUnits || 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => adjustDoseUnits(1)}
+                        aria-label="Increase units"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-2xl font-semibold leading-none text-brand-primary transition hover:bg-brand-soft"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
                 </div>
               ) : null}
 
@@ -908,6 +950,9 @@ export default function TreatmentInfo() {
                           </p>
                           <p className="mt-1 text-xs text-brand-ink/70">
                             {entry.medicationDosage || 'Dosage not provided'}
+                          </p>
+                          <p className="mt-1 text-xs text-brand-ink/70">
+                            Dosage amount: {entry.doseUnits ?? 1}
                           </p>
                         </div>
                         <div className="flex flex-col items-end gap-3">

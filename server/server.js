@@ -60,6 +60,20 @@ function isNonEmptyString(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function parseDoseUnits(value) {
+  if (value === undefined || value === null || value === "") {
+    return 1;
+  }
+
+  const parsedValue = Number(value);
+
+  if (!Number.isInteger(parsedValue) || parsedValue <= 0) {
+    return null;
+  }
+
+  return parsedValue;
+}
+
 function sendServerError(res, message) {
   return res.status(500).json({
     success: false,
@@ -243,6 +257,47 @@ async function ensureMedicinePrescriptionSchema() {
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("Medicine prescription schema sync error:", error);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function ensureDoseScheduleUnitsSchema() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      ALTER TABLE dose_schedules
+      ADD COLUMN IF NOT EXISTS dose_units INTEGER
+    `);
+    await client.query(`
+      UPDATE dose_schedules
+      SET dose_units = 1
+      WHERE dose_units IS NULL
+    `);
+    await client.query(`
+      ALTER TABLE dose_schedules
+      ALTER COLUMN dose_units SET DEFAULT 1
+    `);
+    await client.query(`
+      ALTER TABLE dose_schedules
+      ALTER COLUMN dose_units SET NOT NULL
+    `);
+    await client.query(`
+      ALTER TABLE dose_schedules
+      DROP CONSTRAINT IF EXISTS dose_schedules_units_check
+    `);
+    await client.query(`
+      ALTER TABLE dose_schedules
+      ADD CONSTRAINT dose_schedules_units_check
+      CHECK (dose_units > 0)
+    `);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    console.error("Dose schedule units schema sync error:", error);
     throw error;
   } finally {
     client.release();
@@ -443,6 +498,7 @@ app.get("/api/dashboard/home", requireAuth, async (req, res) => {
               t.treatment_status,
               ds.dose_schedule_id,
               ds.dose_time,
+              ds.dose_units,
               ds.days_of_week,
               ds.is_active,
               tm.medicine_id,
@@ -470,6 +526,7 @@ app.get("/api/dashboard/home", requireAuth, async (req, res) => {
               t.treatment_name,
               ds.dose_schedule_id,
               ds.dose_time,
+              ds.dose_units,
               ds.days_of_week,
               tm.medicine_id,
               tm.medicine_name_snapshot,
@@ -579,6 +636,7 @@ app.patch("/api/dashboard/doses/:id", requireAuth, async (req, res) => {
           t.treatment_name,
           ds.dose_schedule_id,
           ds.dose_time,
+          ds.dose_units,
           tm.medicine_id,
           tm.medicine_name_snapshot,
           tm.dosage_snapshot
@@ -1308,6 +1366,7 @@ app.get("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
           tm.instructions_snapshot,
           ds.dose_schedule_id,
           ds.dose_time,
+          ds.dose_units,
           ds.dose_amount,
           ds.dose_frequency,
           ds.days_of_week,
@@ -1342,9 +1401,10 @@ app.get("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
 
 app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
   const treatmentId = Number(req.params.id);
-  const { medicineId, doseTime, dayOfWeek } = req.body;
+  const { medicineId, doseTime, dayOfWeek, doseUnits } = req.body;
   const parsedMedicineId = Number(medicineId);
   const parsedDayOfWeek = Number(dayOfWeek);
+  const parsedDoseUnits = parseDoseUnits(doseUnits);
 
   if (!Number.isInteger(treatmentId) || treatmentId <= 0) {
     return res.status(400).json({
@@ -1364,6 +1424,13 @@ app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
     return res.status(400).json({
       success: false,
       error: "Dose time is required.",
+    });
+  }
+
+  if (parsedDoseUnits === null) {
+    return res.status(400).json({
+      success: false,
+      error: "Dose units must be a whole number greater than 0.",
     });
   }
 
@@ -1467,16 +1534,18 @@ app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
         INSERT INTO dose_schedules (
           treatment_medicine_id,
           dose_time,
+          dose_units,
           dose_amount,
           dose_frequency,
           days_of_week,
           schedule_notes,
           is_active
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
         RETURNING
           dose_schedule_id,
           dose_time,
+          dose_units,
           dose_amount,
           dose_frequency,
           days_of_week,
@@ -1488,7 +1557,8 @@ app.post("/api/treatments/:id/medicines", requireAuth, async (req, res) => {
       [
         treatmentMedicine.treatment_medicine_id,
         doseTime.trim(),
-        medicine.medicine_dosage,
+        parsedDoseUnits,
+        String(parsedDoseUnits),
         "weekly",
         [parsedDayOfWeek],
         null,
@@ -1617,6 +1687,7 @@ if (isDirectRun) {
     .then(() => ensureMedicineStatusConstraint())
     .then(() => ensureMedicineIdentityConstraint())
     .then(() => ensureMedicinePrescriptionSchema())
+    .then(() => ensureDoseScheduleUnitsSchema())
     .then(() => {
       app.listen(PORT, () => {
         console.log(`Server running on port ${PORT}`);

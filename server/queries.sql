@@ -282,6 +282,7 @@ CREATE TABLE dose_schedules (
     treatment_medicine_id INTEGER NOT NULL,
 
     dose_time TIME NOT NULL,
+    dose_units INTEGER NOT NULL DEFAULT 1,
     dose_amount VARCHAR(100) NOT NULL,
 
     dose_frequency VARCHAR(30) NOT NULL DEFAULT 'daily',
@@ -302,6 +303,9 @@ CREATE TABLE dose_schedules (
 
     CONSTRAINT dose_schedules_frequency_check
         CHECK (dose_frequency IN ('daily', 'weekly', 'custom', 'as_needed')),
+
+    CONSTRAINT dose_schedules_units_check
+        CHECK (dose_units > 0),
 
     CONSTRAINT dose_schedules_days_of_week_check
         CHECK (
@@ -528,6 +532,7 @@ JOIN treatments t
 -- INSERT INTO dose_schedules (
 --     treatment_medicine_id,
 --     dose_time,
+--     dose_units,
 --     dose_amount,
 --     dose_frequency,
 --     days_of_week
@@ -535,7 +540,8 @@ JOIN treatments t
 -- VALUES (
 --     1,
 --     '08:00',
---     '1 pill',
+--     1,
+--     '1',
 --     'daily',
 --     ARRAY[0,1,2,3,4,5,6]::SMALLINT[]
 -- );

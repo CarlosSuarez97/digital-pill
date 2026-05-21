@@ -65,6 +65,7 @@ function normalizeScheduleRow(row) {
     treatmentId: row.treatment_id,
     doseScheduleId: row.dose_schedule_id,
     doseTime: row.dose_time ? String(row.dose_time).slice(0, 5) : '',
+    doseUnits: row.dose_units ?? 1,
     daysOfWeek: Array.isArray(row.days_of_week) ? row.days_of_week : [],
     medicationName: row.medicine_name_snapshot ?? '',
     medicationDosage: row.dosage_snapshot ?? '',
@@ -130,6 +131,7 @@ function buildTreatmentScheduleMap(scheduleRows) {
           id: `${row.doseScheduleId}-${day.key}`,
           medicationName: row.medicationName,
           medicationDosage: row.medicationDosage,
+          doseUnits: row.doseUnits,
           time: row.doseTime,
         },
       ]);
@@ -631,6 +633,9 @@ export default function HomePage() {
                           </p>
                           <p className="mt-1 text-xs text-brand-ink/70">
                             {entry.medicationDosage || 'Dosage not provided'}
+                          </p>
+                          <p className="mt-1 text-xs text-brand-ink/70">
+                            Dosage amount: {entry.doseUnits ?? 1}
                           </p>
                         </div>
                         <p className="text-xs font-semibold uppercase tracking-[0.12em] text-brand-primary">
