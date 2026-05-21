@@ -4,6 +4,7 @@ import HomePage from './pages/HomePage';
 import LandingPage from './pages/LandingPage';
 import LoginPage from './pages/LoginPage';
 import MedicationMgt from './pages/MedicationMgt';
+import ProfileSettings from './pages/ProfileSettings';
 import SignupPage from './pages/SignupPage';
 import TreatmentInfo from './pages/TreatmentInfo';
 import TreatmentManagement from './pages/TreatmentManagement';
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/" element={<LandingPage />} />
         <Route path="/home" element={<HomePage />} />
         <Route path="/medications" element={<MedicationMgt />} />
+        <Route path="/profile" element={<ProfileSettings />} />
         <Route path="/treatments" element={<TreatmentManagement />} />
         <Route path="/treatments/:treatmentId" element={<TreatmentInfo />} />
         <Route path="/login" element={<LoginPage />} />

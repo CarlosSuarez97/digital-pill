@@ -18,7 +18,7 @@ const menuItems = [
   },
   {
     label: 'Profile settings',
-    path: null,
+    path: '/profile',
   },
 ];
 

@@ -10,6 +10,17 @@ const authApi = axios.create({
   },
 });
 
+export function buildAuthHeaders() {
+  const session = getAuthSession();
+  const token = session?.token;
+
+  return token
+    ? {
+        Authorization: `Bearer ${token}`,
+      }
+    : {};
+}
+
 export function signupUser(payload) {
   return authApi.post('/signup', payload);
 }
@@ -39,4 +50,60 @@ export function getAuthSession() {
 
 export function clearAuthSession() {
   localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+export function updateStoredAuthUser(nextUser) {
+  const session = getAuthSession();
+
+  if (!session) {
+    return;
+  }
+
+  storeAuthSession({
+    ...session,
+    user: nextUser,
+  });
+}
+
+export function fetchProfile() {
+  return axios.get(`${API_BASE_URL}/api/profile`, {
+    headers: buildAuthHeaders(),
+  });
+}
+
+export function updateProfile(payload) {
+  return axios.patch(`${API_BASE_URL}/api/profile`, payload, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+  });
+}
+
+export function verifyCurrentPassword(payload) {
+  return axios.post(`${API_BASE_URL}/api/profile/verify-password`, payload, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+  });
+}
+
+export function updateProfilePassword(payload) {
+  return axios.patch(`${API_BASE_URL}/api/profile/password`, payload, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+  });
+}
+
+export function deleteProfile(payload) {
+  return axios.delete(`${API_BASE_URL}/api/profile`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...buildAuthHeaders(),
+    },
+    data: payload,
+  });
 }

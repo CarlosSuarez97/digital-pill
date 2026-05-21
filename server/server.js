@@ -449,6 +449,297 @@ app.post("/api/auth/signup", signupHandler);
 app.post("/api/auth/register", signupHandler);
 app.post("/api/auth/login", loginHandler);
 
+app.get("/api/profile", requireAuth, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `
+        SELECT
+          user_id,
+          user_first_name,
+          user_last_name,
+          user_email,
+          created_at
+        FROM users
+        WHERE user_id = $1
+      `,
+      [req.user.userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: buildSafeUser(result.rows[0]),
+    });
+  } catch (error) {
+    console.error("Get profile error:", error);
+    return sendServerError(res, "Unable to load profile.");
+  }
+});
+
+app.patch("/api/profile", requireAuth, async (req, res) => {
+  const { firstName, lastName, email } = req.body;
+
+  if (
+    !isNonEmptyString(firstName) ||
+    !isNonEmptyString(lastName) ||
+    !isNonEmptyString(email)
+  ) {
+    return res.status(400).json({
+      success: false,
+      error: "First name, last name, and email are required.",
+    });
+  }
+
+  const normalizedEmail = normalizeEmail(email);
+
+  try {
+    const duplicateUserResult = await pool.query(
+      `
+        SELECT user_id
+        FROM users
+        WHERE LOWER(user_email) = $1
+          AND user_id <> $2
+      `,
+      [normalizedEmail, req.user.userId]
+    );
+
+    if (duplicateUserResult.rowCount > 0) {
+      return res.status(409).json({
+        success: false,
+        error: "An account with this email already exists.",
+      });
+    }
+
+    const result = await pool.query(
+      `
+        UPDATE users
+        SET
+          user_first_name = $1,
+          user_last_name = $2,
+          user_email = $3,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $4
+        RETURNING
+          user_id,
+          user_first_name,
+          user_last_name,
+          user_email,
+          created_at
+      `,
+      [firstName.trim(), lastName.trim(), normalizedEmail, req.user.userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: buildSafeUser(result.rows[0]),
+    });
+  } catch (error) {
+    if (error.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        error: "An account with this email already exists.",
+      });
+    }
+
+    console.error("Update profile error:", error);
+    return sendServerError(res, "Unable to update profile.");
+  }
+});
+
+app.post("/api/profile/verify-password", requireAuth, async (req, res) => {
+  const { currentPassword } = req.body;
+
+  if (!isNonEmptyString(currentPassword)) {
+    return res.status(400).json({
+      success: false,
+      error: "Current password is required.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        SELECT user_password_hash
+        FROM users
+        WHERE user_id = $1
+      `,
+      [req.user.userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      currentPassword,
+      result.rows[0].user_password_hash
+    );
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        success: false,
+        error: "Current password is incorrect.",
+      });
+    }
+
+    return res.json({
+      success: true,
+      data: {
+        verified: true,
+      },
+    });
+  } catch (error) {
+    console.error("Verify profile password error:", error);
+    return sendServerError(res, "Unable to verify password.");
+  }
+});
+
+app.patch("/api/profile/password", requireAuth, async (req, res) => {
+  const { currentPassword, newPassword } = req.body;
+
+  if (!isNonEmptyString(currentPassword) || !isNonEmptyString(newPassword)) {
+    return res.status(400).json({
+      success: false,
+      error: "Current password and new password are required.",
+    });
+  }
+
+  if (String(newPassword).length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: "New password must be at least 8 characters long.",
+    });
+  }
+
+  try {
+    const result = await pool.query(
+      `
+        SELECT user_password_hash
+        FROM users
+        WHERE user_id = $1
+      `,
+      [req.user.userId]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      currentPassword,
+      result.rows[0].user_password_hash
+    );
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        success: false,
+        error: "Current password is incorrect.",
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+
+    await pool.query(
+      `
+        UPDATE users
+        SET
+          user_password_hash = $1,
+          updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = $2
+      `,
+      [passwordHash, req.user.userId]
+    );
+
+    return res.json({
+      success: true,
+      data: {
+        passwordUpdated: true,
+      },
+    });
+  } catch (error) {
+    console.error("Update profile password error:", error);
+    return sendServerError(res, "Unable to update password.");
+  }
+});
+
+app.delete("/api/profile", requireAuth, async (req, res) => {
+  const { password } = req.body ?? {};
+
+  if (!isNonEmptyString(password)) {
+    return res.status(400).json({
+      success: false,
+      error: "Password is required.",
+    });
+  }
+
+  try {
+    const userResult = await pool.query(
+      `
+        SELECT user_password_hash
+        FROM users
+        WHERE user_id = $1
+      `,
+      [req.user.userId]
+    );
+
+    if (userResult.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: "User not found.",
+      });
+    }
+
+    const passwordMatches = await bcrypt.compare(
+      password,
+      userResult.rows[0].user_password_hash
+    );
+
+    if (!passwordMatches) {
+      return res.status(401).json({
+        success: false,
+        error: "Password is incorrect.",
+      });
+    }
+
+    await pool.query(
+      `
+        DELETE FROM users
+        WHERE user_id = $1
+      `,
+      [req.user.userId]
+    );
+
+    return res.json({
+      success: true,
+      data: {
+        deleted: true,
+      },
+    });
+  } catch (error) {
+    console.error("Delete profile error:", error);
+    return sendServerError(res, "Unable to delete account.");
+  }
+});
+
 app.get("/api/dashboard/home", requireAuth, async (req, res) => {
   const now = new Date();
   const todayIndex = now.getDay();
