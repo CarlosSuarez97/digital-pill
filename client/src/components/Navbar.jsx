@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import digitalPillLogo from '../assets/Digital_Pill.svg';
 import { clearAuthSession } from '../services/auth';
+import { getStoredTheme, toggleTheme } from '../services/theme';
 
 const menuItems = [
   {
@@ -26,6 +27,16 @@ export default function Navbar() {
   const navigate = useNavigate();
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [theme, setTheme] = useState(() => getStoredTheme());
+
+  useEffect(() => {
+    function handleThemeChange(event) {
+      setTheme(event.detail ?? getStoredTheme());
+    }
+
+    window.addEventListener('themechange', handleThemeChange);
+    return () => window.removeEventListener('themechange', handleThemeChange);
+  }, []);
 
   function closeMenu() {
     setIsMenuOpen(false);
@@ -49,6 +60,10 @@ export default function Navbar() {
     clearAuthSession();
     closeMenu();
     navigate('/login', { replace: true });
+  }
+
+  function handleThemeToggle() {
+    setTheme(toggleTheme());
   }
 
   return (
@@ -124,6 +139,28 @@ export default function Navbar() {
             >
               Log out
             </button>
+
+            <div className="mt-3 flex justify-center">
+              <button
+                type="button"
+                onClick={handleThemeToggle}
+                aria-label={theme === 'dark' ? 'Disable dark mode' : 'Enable dark mode'}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-brand-primary/15 text-brand-primary transition hover:bg-brand-soft"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  className="h-6 w-6"
+                  fill={theme === 'dark' ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" />
+                </svg>
+              </button>
+            </div>
           </aside>
         </div>
       )}

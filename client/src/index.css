@@ -3,7 +3,25 @@
 @tailwind utilities;
 
 :root {
-  color: #1f1530;
+  --color-brand-primary: 129 53 202;
+  --color-brand-secondary: 126 202 53;
+  --color-brand-ink: 31 21 48;
+  --color-brand-soft: 247 242 252;
+  --color-brand-mist: 239 230 248;
+  --color-shadow-glow: 129 53 202;
+  --color-surface-base: 255 255 255;
+  --color-surface-muted: 248 244 252;
+  --color-surface-elevated: 255 255 255;
+  --color-border-soft: 255 255 255;
+  --color-text-inverse: 255 255 255;
+  --color-text-muted: 92 78 112;
+  --color-surface-hover: 247 242 252;
+  --color-primary-hover: 31 21 48;
+  --color-overlay: 31 21 48;
+  --color-page-bg:
+    radial-gradient(circle at top, rgba(126, 202, 53, 0.12), transparent 30%),
+    linear-gradient(180deg, #f8f4fc 0%, #ffffff 38%, #f4f8ee 100%);
+  color: rgb(var(--color-brand-ink));
   background:
     radial-gradient(circle at top, rgba(126, 202, 53, 0.12), transparent 30%),
     linear-gradient(180deg, #f8f4fc 0%, #ffffff 38%, #f4f8ee 100%);
@@ -16,12 +34,221 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
+html.theme-dark {
+  --color-brand-primary: 174 119 238;
+  --color-brand-secondary: 166 220 95;
+  --color-brand-ink: 242 236 249;
+  --color-brand-soft: 37 27 49;
+  --color-brand-mist: 52 39 69;
+  --color-shadow-glow: 8 5 14;
+  --color-surface-base: 17 12 24;
+  --color-surface-muted: 25 18 35;
+  --color-surface-elevated: 33 24 44;
+  --color-border-soft: 93 72 116;
+  --color-text-inverse: 255 255 255;
+  --color-text-muted: 205 196 220;
+  --color-surface-hover: 48 36 64;
+  --color-primary-hover: 143 85 207;
+  --color-overlay: 5 3 10;
+  --color-page-bg:
+    radial-gradient(circle at top, rgb(var(--color-brand-secondary) / 0.12), transparent 30%),
+    linear-gradient(180deg, #100b18 0%, #171021 42%, #0d1414 100%);
+  color: rgb(var(--color-brand-ink));
+  background: var(--color-page-bg);
+}
+
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  color: inherit;
+  background: var(--color-page-bg);
 }
 
 #root {
   min-height: 100vh;
+}
+
+html.theme-dark .bg-white {
+  background-color: rgb(var(--color-surface-elevated)) !important;
+}
+
+html.theme-dark .bg-white\/90 {
+  background-color: rgb(var(--color-surface-base) / 0.9) !important;
+}
+
+html.theme-dark .bg-white\/70 {
+  background-color: rgb(var(--color-surface-elevated) / 0.7) !important;
+}
+
+html.theme-dark .bg-white\/15 {
+  background-color: rgb(255 255 255 / 0.14) !important;
+}
+
+html.theme-dark .bg-white\/10 {
+  background-color: rgb(255 255 255 / 0.1) !important;
+}
+
+html.theme-dark .via-white {
+  --tw-gradient-to: rgb(var(--color-surface-muted) / 0) var(--tw-gradient-to-position) !important;
+  --tw-gradient-stops:
+    var(--tw-gradient-from),
+    rgb(var(--color-surface-muted) / 0.78) var(--tw-gradient-via-position),
+    var(--tw-gradient-to) !important;
+}
+
+html.theme-dark .bg-transparent {
+  background-color: transparent !important;
+}
+
+html.theme-dark .bg-brand-ink\/30 {
+  background-color: rgb(var(--color-overlay) / 0.72) !important;
+}
+
+html.theme-dark .bg-brand-ink\/40 {
+  background-color: rgb(var(--color-overlay) / 0.76) !important;
+}
+
+html.theme-dark .bg-brand-ink\/50 {
+  background-color: rgb(var(--color-overlay) / 0.82) !important;
+}
+
+html.theme-dark .border-white\/70 {
+  border-color: rgb(var(--color-border-soft) / 0.5) !important;
+}
+
+html.theme-dark .text-white {
+  color: rgb(var(--color-text-inverse)) !important;
+}
+
+html.theme-dark .text-white\/85,
+html.theme-dark .text-white\/80 {
+  color: rgb(248 244 252 / 0.88) !important;
+}
+
+html.theme-dark .text-brand-ink {
+  color: rgb(var(--color-brand-ink)) !important;
+}
+
+html.theme-dark .text-brand-ink\/75,
+html.theme-dark .text-brand-ink\/70,
+html.theme-dark .text-brand-ink\/60,
+html.theme-dark .text-brand-ink\/40,
+html.theme-dark .text-brand-ink\/35,
+html.theme-dark .placeholder\:text-brand-ink\/35::placeholder,
+html.theme-dark .placeholder\:text-brand-ink\/40::placeholder {
+  color: rgb(var(--color-text-muted)) !important;
+}
+
+html.theme-dark .text-brand-primary\/75,
+html.theme-dark .text-brand-primary\/70 {
+  color: rgb(215 188 247) !important;
+}
+
+html.theme-dark .bg-brand-primary {
+  background-color: rgb(var(--color-brand-primary)) !important;
+}
+
+html.theme-dark .text-brand-primary {
+  color: rgb(224 203 249) !important;
+}
+
+html.theme-dark .text-brand-secondary {
+  color: rgb(194 236 136) !important;
+}
+
+html.theme-dark .hover\:bg-brand-ink:hover,
+html.theme-dark .hover\:bg-brand-primary:hover {
+  background-color: rgb(var(--color-primary-hover)) !important;
+  color: rgb(var(--color-text-inverse)) !important;
+}
+
+html.theme-dark .hover\:bg-brand-soft:hover {
+  background-color: rgb(var(--color-surface-hover)) !important;
+}
+
+html.theme-dark .hover\:text-brand-primary:hover,
+html.theme-dark .hover\:text-brand-secondary:hover {
+  color: rgb(223 202 247) !important;
+}
+
+html.theme-dark .bg-slate-100 {
+  background-color: rgb(39 46 61 / 0.95) !important;
+}
+
+html.theme-dark .bg-slate-200 {
+  background-color: rgb(55 65 81 / 0.95) !important;
+}
+
+html.theme-dark .bg-slate-300 {
+  background-color: rgb(71 85 105 / 0.95) !important;
+}
+
+html.theme-dark .text-slate-600,
+html.theme-dark .text-slate-700 {
+  color: rgb(203 213 225) !important;
+}
+
+html.theme-dark .bg-emerald-50 {
+  background-color: rgb(6 78 59 / 0.3) !important;
+}
+
+html.theme-dark .bg-emerald-100 {
+  background-color: rgb(6 95 70 / 0.42) !important;
+}
+
+html.theme-dark .text-emerald-700 {
+  color: rgb(167 243 208) !important;
+}
+
+html.theme-dark .bg-red-50 {
+  background-color: rgb(127 29 29 / 0.25) !important;
+}
+
+html.theme-dark .bg-red-100 {
+  background-color: rgb(127 29 29 / 0.4) !important;
+}
+
+html.theme-dark .text-red-600,
+html.theme-dark .text-red-700 {
+  color: rgb(252 165 165) !important;
+}
+
+html.theme-dark .bg-red-600,
+html.theme-dark .hover\:bg-red-700:hover {
+  background-color: rgb(185 28 28) !important;
+  color: rgb(var(--color-text-inverse)) !important;
+}
+
+html.theme-dark input,
+html.theme-dark textarea,
+html.theme-dark select {
+  color: rgb(var(--color-brand-ink)) !important;
+  background-color: rgb(18 13 27) !important;
+  border-color: rgb(var(--color-border-soft) / 0.58) !important;
+  color-scheme: dark;
+}
+
+html.theme-dark input::placeholder,
+html.theme-dark textarea::placeholder {
+  color: rgb(174 164 193) !important;
+}
+
+html.theme-dark input[type="checkbox"],
+html.theme-dark input[type="radio"] {
+  background-color: rgb(var(--color-surface-elevated)) !important;
+  color: rgb(var(--color-brand-primary)) !important;
+}
+
+html.theme-dark label,
+html.theme-dark legend {
+  color: rgb(var(--color-brand-ink)) !important;
+}
+
+html.theme-dark .shadow-sm,
+html.theme-dark .shadow-lg,
+html.theme-dark .shadow-2xl {
+  box-shadow:
+    0 20px 45px rgb(3 2 8 / 0.45),
+    0 8px 20px rgb(10 7 18 / 0.25) !important;
 }
